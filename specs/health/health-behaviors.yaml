@@ -1,0 +1,534 @@
+version: "1.0"
+name: health-check-behaviors
+description: Health check behavior definitions for Swamp Club
+
+behaviors:
+  # HTTP Health Check
+  - id: check-http
+    name: HTTP Endpoint Check
+    description: Verify HTTP endpoint availability and latency
+    category: check
+    
+    input:
+      schema:
+        type: object
+        required:
+          - url
+        properties:
+          url:
+            type: string
+            description: HTTP endpoint URL
+            example: "https://api.service.example.com/health"
+          timeout:
+            type: integer
+            default: 5000
+            description: Timeout in milliseconds
+          method:
+            type: string
+            enum: ["GET", "HEAD"]
+            default: "GET"
+          expectedStatus:
+            type: array
+            items:
+              type: integer
+            default: [200, 301, 302]
+            description: Acceptable HTTP status codes
+          retries:
+            type: integer
+            default: 2
+            description: Number of retries on timeout
+          retryBackoff:
+            type: integer
+            default: 1000
+            description: Backoff between retries in milliseconds
+    
+    output:
+      schema:
+        type: object
+        properties:
+          status:
+            type: string
+            enum: ["UP", "DOWN", "TIMEOUT"]
+          statusCode:
+            type: integer
+            nullable: true
+          latency:
+            type: integer
+            description: Response time in milliseconds
+          error:
+            type: string
+            nullable: true
+          timestamp:
+            type: string
+            format: date-time
+    
+    implementation:
+      handler: http_check
+      retryPolicy:
+        maxAttempts: 2
+        backoffMs: 1000
+        retryOnStatus: []  # Only retry on timeout, not status codes
+    
+    tags:
+      - check
+      - availability
+      - performance
+
+  # Database Health Check
+  - id: check-db
+    name: Database Health Check
+    description: Verify database connection, latency, and replication lag
+    category: check
+    
+    input:
+      schema:
+        type: object
+        required:
+          - connectionString
+          - type
+        properties:
+          connectionString:
+            type: string
+            description: Database connection string (should be from secrets)
+            example: "postgres://user:pass@host:5432/db"
+          type:
+            type: string
+            enum: ["postgres", "mysql", "mongodb"]
+            description: Database type
+          queryTimeout:
+            type: integer
+            default: 5000
+            description: Query timeout in milliseconds
+          checkReplication:
+            type: boolean
+            default: true
+            description: Check replication lag
+          checkQueueSize:
+            type: boolean
+            default: false
+            description: Check connection queue size (optional)
+    
+    output:
+      schema:
+        type: object
+        properties:
+          status:
+            type: string
+            enum: ["HEALTHY", "SLOW", "UNREACHABLE"]
+          connectionLatency:
+            type: integer
+            description: Connection time in milliseconds
+          replicationLag:
+            type: integer
+            nullable: true
+            description: Replication lag in seconds
+          queueSize:
+            type: integer
+            nullable: true
+          error:
+            type: string
+            nullable: true
+          timestamp:
+            type: string
+            format: date-time
+    
+    implementation:
+      handler: db_check
+      retryPolicy:
+        maxAttempts: 1  # No retry for DB checks
+    
+    tags:
+      - check
+      - database
+      - availability
+
+  # Log Query Check
+  - id: check-logs
+    name: Log Query Check
+    description: Query logs for error patterns in recent time window
+    category: check
+    
+    input:
+      schema:
+        type: object
+        required:
+          - source
+          - serviceNames
+        properties:
+          source:
+            type: string
+            enum: ["datadog", "cloudwatch", "loki"]
+            description: Log source platform
+          query:
+            type: string
+            nullable: true
+            description: Custom log query pattern
+          environment:
+            type: string
+            default: "production"
+          serviceNames:
+            type: array
+            items:
+              type: string
+            description: Service names to query
+            example: ["api-service", "worker-service"]
+          lookbackMinutes:
+            type: integer
+            default: 5
+            description: Look back window in minutes
+          apiKey:
+            type: string
+            nullable: true
+            description: API key for log source (from secrets)
+    
+    output:
+      schema:
+        type: object
+        properties:
+          errorCount:
+            type: integer
+          warningCount:
+            type: integer
+          criticalPatterns:
+            type: array
+            items:
+              type: string
+            example: ["OOMKilled", "timeout"]
+          trend:
+            type: string
+            enum: ["stable", "increasing", "decreasing"]
+          sampleLogs:
+            type: array
+            items:
+              type: object
+              properties:
+                message:
+                  type: string
+                severity:
+                  type: string
+                timestamp:
+                  type: string
+                  format: date-time
+          error:
+            type: string
+            nullable: true
+          timestamp:
+            type: string
+            format: date-time
+    
+    implementation:
+      handler: log_check
+      retryPolicy:
+        maxAttempts: 1
+      timeout: 10000  # Longer timeout for log queries
+    
+    tags:
+      - check
+      - logs
+      - errors
+      - patterns
+
+  # Correlation Engine
+  - id: correlate-findings
+    name: Correlation Engine
+    description: Apply decision tree to map check results to severity levels
+    category: correlation
+    
+    input:
+      schema:
+        type: object
+        required:
+          - results
+        properties:
+          results:
+            type: object
+            description: Aggregated results from all checks
+            properties:
+              http:
+                type: array
+                items:
+                  type: object
+              db:
+                type: array
+                items:
+                  type: object
+              logs:
+                type: array
+                items:
+                  type: object
+          correlationMatrix:
+            type: object
+            nullable: true
+            description: Custom correlation rules (uses default if not provided)
+    
+    output:
+      schema:
+        type: object
+        properties:
+          severity:
+            type: string
+            enum: ["CRITICAL", "HIGH", "MEDIUM", "LOW", "OK"]
+          impactedServices:
+            type: array
+            items:
+              type: string
+          rootCauseAnalysis:
+            type: string
+          affectedAreas:
+            type: array
+            items:
+              type: string
+              enum: ["api", "database", "logs"]
+          confidence:
+            type: number
+            minimum: 0
+            maximum: 1
+          recommendations:
+            type: array
+            items:
+              type: string
+          timestamp:
+            type: string
+            format: date-time
+    
+    implementation:
+      handler: correlate_findings
+      retryPolicy:
+        maxAttempts: 1
+    
+    tags:
+      - correlation
+      - analysis
+      - decision
+
+  # Alert Deduplication
+  - id: deduplicate-alerts
+    name: Alert Deduplication
+    description: Suppress duplicate alerts within time window
+    category: dedup
+    
+    input:
+      schema:
+        type: object
+        required:
+          - alerts
+        properties:
+          alerts:
+            type: array
+            items:
+              type: object
+          deduplicationWindow:
+            type: integer
+            default: 900000  # 15 minutes in milliseconds
+            description: Deduplication window in milliseconds
+          cache:
+            type: object
+            nullable: true
+            description: Existing deduplication cache
+    
+    output:
+      schema:
+        type: object
+        properties:
+          newAlerts:
+            type: array
+            items:
+              type: object
+          suppressedAlerts:
+            type: array
+            items:
+              type: string
+          cache:
+            type: object
+            description: Updated cache for next run
+    
+    implementation:
+      handler: deduplicate_alerts
+      retryPolicy:
+        maxAttempts: 1
+    
+    tags:
+      - deduplication
+      - alert-management
+
+  # Slack Routing
+  - id: route-to-slack
+    name: Route Alert to Slack
+    description: Send alert notification to Slack channel
+    category: routing
+    
+    input:
+      schema:
+        type: object
+        required:
+          - alert
+          - webhookUrl
+        properties:
+          alert:
+            type: object
+            description: Alert to send
+          webhookUrl:
+            type: string
+            format: uri
+            description: Slack webhook URL (from secrets)
+          channel:
+            type: string
+            nullable: true
+            description: Optional Slack channel override
+          threadTs:
+            type: string
+            nullable: true
+            description: Thread timestamp for threading messages
+    
+    output:
+      schema:
+        type: object
+        properties:
+          sent:
+            type: boolean
+          messageId:
+            type: string
+            nullable: true
+          error:
+            type: string
+            nullable: true
+    
+    implementation:
+      handler: slack_router
+      retryPolicy:
+        maxAttempts: 3
+        backoffMs: 2000
+    
+    tags:
+      - routing
+      - notification
+      - slack
+
+  # PagerDuty Routing
+  - id: route-to-pagerduty
+    name: Route Alert to PagerDuty
+    description: Create or update PagerDuty incident for critical/high severity
+    category: routing
+    
+    input:
+      schema:
+        type: object
+        required:
+          - alert
+          - apiKey
+        properties:
+          alert:
+            type: object
+            description: Alert to route
+          apiKey:
+            type: string
+            description: PagerDuty API key (from secrets)
+          escalationPolicyId:
+            type: string
+            nullable: true
+            description: Escalation policy ID
+          serviceId:
+            type: string
+            nullable: true
+            description: PagerDuty service ID
+          urgency:
+            type: string
+            enum: ["low", "high"]
+            default: "high"
+    
+    output:
+      schema:
+        type: object
+        properties:
+          sent:
+            type: boolean
+          incidentId:
+            type: string
+            nullable: true
+          incidentUrl:
+            type: string
+            nullable: true
+          error:
+            type: string
+            nullable: true
+    
+    implementation:
+      handler: pagerduty_router
+      retryPolicy:
+        maxAttempts: 3
+        backoffMs: 2000
+    
+    tags:
+      - routing
+      - notification
+      - pagerduty
+      - incident
+
+  # Ticketing Routing
+  - id: route-to-ticket
+    name: Create Support Ticket
+    description: Create ticket in ticketing system for persistent critical issues
+    category: routing
+    
+    input:
+      schema:
+        type: object
+        required:
+          - alert
+          - ticketingUrl
+        properties:
+          alert:
+            type: object
+            description: Alert that triggered ticket
+          ticketingUrl:
+            type: string
+            format: uri
+            description: Ticketing system API endpoint
+          apiKey:
+            type: string
+            description: Ticketing system API key (from secrets)
+          project:
+            type: string
+            default: "INFRA"
+            description: Project/queue for ticket
+          assignee:
+            type: string
+            nullable: true
+            description: Optional assignee email
+    
+    output:
+      schema:
+        type: object
+        properties:
+          created:
+            type: boolean
+          ticketId:
+            type: string
+            nullable: true
+          ticketUrl:
+            type: string
+            nullable: true
+          error:
+            type: string
+            nullable: true
+    
+    implementation:
+      handler: ticket_router
+      retryPolicy:
+        maxAttempts: 2
+        backoffMs: 1000
+    
+    tags:
+      - routing
+      - notification
+      - ticketing
+
+metadata:
+  author: Swamp Club Demo
+  version: "1.0"
+  lastUpdated: "2026-12-19"
+  status: stable
+  tags:
+    - monitoring
+    - health-check
+    - alerts

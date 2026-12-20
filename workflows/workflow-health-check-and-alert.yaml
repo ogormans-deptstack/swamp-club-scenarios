@@ -1,0 +1,119 @@
+id: 1e3370d1-4c7b-4861-a747-40611f438007
+name: health-check-and-alert
+description: >-
+  Scenario 3. Cost-guarded health check: parallel HTTP, PostgreSQL and
+  CloudWatch Logs checks, correlation against specs/health/correlation-rules.json
+  (first_match), and deduplicated alert routing for CRITICAL/HIGH severities.
+  Mocked by default (SWAMP_MOCK unset).
+version: 1
+trigger:
+  # Every 15 min = 4 runs/h, well under the cost-guard limit of 12/h and the
+  # 1 GiB/day Logs Insights cap. credential-rotation is deliberately manual.
+  schedule: "*/15 * * * *"
+jobs:
+  - name: cost-guard
+    description: Pre-flight spend check. Writes decision allow / throttle / block.
+    steps:
+      - name: preflight
+        description: Ask cost-guard whether this run may spend (block skips everything, throttle skips logs)
+        task:
+          type: behavior
+          behavior: cost-guard
+          methodName: preflight
+          inputs:
+            workflow: health-check-and-alert
+
+      - name: not-blocked
+        description: Fail the run visibly when cost-guard says block
+        dependsOn:
+          - step: preflight
+            condition:
+              type: succeeded
+        task:
+          type: assert
+          expr: >-
+            data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision != "block"
+          message: cost-guard blocked health-check-and-alert; see data.latest("cost-guard", "decision-health-check-and-alert").attributes.reasons
+
+  - name: checks
+    description: HTTP, database and log checks in parallel (no step dependencies between them)
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+    steps:
+      - name: check-http
+        description: Fan-out HTTP GET over every service (5s timeout) - UP/DOWN + latency_ms
+        guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: health-http
+          methodName: check
+      - name: check-db
+        description: Fan-out PostgreSQL connectivity + replication lag
+        guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: health-db
+          methodName: check
+      - name: check-logs
+        description: >-
+          One bounded Logs Insights query (last 5 min, capped log groups, hard limit).
+          Costly step: runs only when cost-guard says allow.
+        guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision != "allow" }}
+        allowFailure: true
+        task:
+          type: behavior
+          behavior: health-logs
+          methodName: check
+
+  - name: analyze
+    description: Correlate the check results and route an alert if warranted
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+      - job: checks
+        condition:
+          type: succeeded
+    steps:
+      - name: correlate
+        description: Apply correlation rules first_match; logs excluded when throttled
+        guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: health-correlate
+          methodName: evaluate
+          inputs:
+            includeLogs: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "allow" }}
+      - name: route-alert
+        description: Page + Slack for CRITICAL/HIGH only; dedupe window prevents alert storms
+        dependsOn:
+          - step: correlate
+            condition:
+              type: succeeded
+        guard: ${{ !(steps.correlate.outputs.severity in ["CRITICAL", "HIGH"]) }}
+        task:
+          type: behavior
+          behavior: health-route
+          methodName: route
+          inputs:
+            severity: ${{ steps.correlate.outputs.severity }}
+            reason: ${{ steps.correlate.outputs.reason }}
+            ruleId: ${{ steps.correlate.outputs.ruleId }}
+            details: ${{ steps.correlate.outputs.details }}
+  - name: meter
+    description: Price this run from usage data and alert on spikes; runs even after failures so partial spend is counted
+    dependsOn:
+      - job: analyze
+        condition:
+          type: always
+    steps:
+      - name: meter
+        description: Meter health-check-and-alert API spend
+        task:
+          type: behavior
+          behavior: cost-guard
+          methodName: meter
+          inputs:
+            workflow: health-check-and-alert

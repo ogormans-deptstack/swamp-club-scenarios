@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/audit/validate-tags'
+typeVersion: 2026.12.20.1
+id: 33097343-99e2-43cf-b352-b079110c0ce2
+name: audit-tags
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

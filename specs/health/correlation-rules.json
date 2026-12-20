@@ -1,0 +1,90 @@
+{
+  "version": "1.0",
+  "description": "Correlation rules for determining alert severity in Swamp Club health check",
+  "rules": [
+    {
+      "id": "critical_http_down",
+      "name": "Multiple HTTP Services Down",
+      "condition": "httpDown >= 3",
+      "severity": "CRITICAL",
+      "reason": "3 or more HTTP services are down - critical service availability issue"
+    },
+    {
+      "id": "high_mixed_failure",
+      "name": "HTTP and Database/Log Failures",
+      "condition": "httpDown >= 1 AND (dbDown = true OR errorRate > 10)",
+      "severity": "HIGH",
+      "reason": "HTTP service down and either database unavailable or error rate exceeds 10%"
+    },
+    {
+      "id": "medium_replication_lag",
+      "name": "Database Replication Lag",
+      "condition": "replicationLag_ms > 30000",
+      "severity": "MEDIUM",
+      "reason": "Database replication lag exceeds 30 seconds - potential data consistency issue"
+    },
+    {
+      "id": "low_default",
+      "name": "Healthy or Minor Issues",
+      "condition": "none of above",
+      "severity": "LOW",
+      "reason": "All systems operational or only minor issues detected"
+    }
+  ],
+  "decision_matrix": {
+    "http_down_count": {
+      "type": "integer",
+      "description": "Number of HTTP services with status DOWN"
+    },
+    "db_down": {
+      "type": "boolean",
+      "description": "Whether any database is DOWN"
+    },
+    "error_rate": {
+      "type": "number",
+      "unit": "percent",
+      "description": "Maximum error rate across all log sources",
+      "range": [0, 100]
+    },
+    "replication_lag_ms": {
+      "type": "integer",
+      "unit": "milliseconds",
+      "description": "Maximum replication lag across all databases"
+    }
+  },
+  "severity_escalation": {
+    "CRITICAL": {
+      "alert_channels": ["pagerduty", "slack", "email", "sms"],
+      "notification_frequency_ms": 300000,
+      "description": "Immediate action required - major system outage"
+    },
+    "HIGH": {
+      "alert_channels": ["pagerduty", "slack", "email"],
+      "notification_frequency_ms": 600000,
+      "description": "Urgent attention needed - significant service degradation"
+    },
+    "MEDIUM": {
+      "alert_channels": ["slack", "email"],
+      "notification_frequency_ms": 1800000,
+      "description": "Should be addressed soon - potential issues detected"
+    },
+    "LOW": {
+      "alert_channels": ["email"],
+      "notification_frequency_ms": 3600000,
+      "description": "Informational - minor issues or thresholds approaching"
+    }
+  },
+  "evaluation_order": [
+    "critical_http_down",
+    "high_mixed_failure",
+    "medium_replication_lag",
+    "low_default"
+  ],
+  "evaluation_strategy": "first_match",
+  "notes": {
+    "httpDown": "Count of HTTP services with status=DOWN from check-http behavior outputs",
+    "dbDown": "True if any database has status=DOWN from check-database behavior outputs",
+    "errorRate": "Maximum errorRate value from check-logs behavior outputs",
+    "replicationLag_ms": "Maximum replicationLag_ms value from check-database behavior outputs"
+  }
+}

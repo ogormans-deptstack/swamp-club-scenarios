@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/health/route-alert'
+typeVersion: 2026.12.20.1
+id: b50dce73-0bcf-40fd-b4ea-e92d1650f3e8
+name: health-route
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

@@ -1,0 +1,356 @@
+version: "1.0"
+name: health-check-workflow
+description: |
+  Complete health check and alert workflow for monitoring 50+ services.
+  Orchestrates parallel checks, correlates findings, deduplicates alerts,
+  and routes to appropriate channels.
+
+triggers:
+  - type: schedule
+    id: every-5-minutes
+    description: Run health checks every 5 minutes
+    schedule:
+      cron: "*/5 * * * *"
+      timezone: "UTC"
+  
+  - type: manual
+    id: on-demand
+    description: Trigger health checks manually via API
+  
+  - type: webhook
+    id: deployment-trigger
+    description: Trigger on service deployment
+    path: "/webhooks/health-check"
+
+stages:
+  # Stage 1: Parallel Checks
+  - id: stage-parallel-checks
+    name: Parallel Health Checks
+    description: Execute HTTP, DB, and log checks concurrently for all services
+    type: parallel
+    timeout: 10000  # 10 second timeout for entire stage
+    
+    tasks:
+      - id: task-http-checks
+        behavior: check-http
+        description: Perform HTTP health checks on all services
+        parallelism: 50  # Up to 50 concurrent requests
+        forEach:
+          input: $.services
+          as: $service
+        parameters:
+          url: $service.httpEndpoint
+          timeout: 5000
+          method: "GET"
+          expectedStatus: [200, 301, 302]
+        outputMapping:
+          httpResults: $output
+      
+      - id: task-db-checks
+        behavior: check-db
+        description: Check database health and replication
+        parallelism: 20  # Up to 20 concurrent DB connections
+        forEach:
+          input: $.services
+          as: $service
+        condition: $service.dbEnabled
+        parameters:
+          connectionString: $service.dbConnectionString
+          type: $service.dbType
+          queryTimeout: 5000
+          checkReplication: true
+        outputMapping:
+          dbResults: $output
+      
+      - id: task-log-checks
+        behavior: check-logs
+        description: Query logs for errors and patterns
+        parallelism: 10  # Sequential log queries to avoid rate limiting
+        forEach:
+          input: $.services
+          as: $service
+        parameters:
+          source: "datadog"  # MVP: Datadog only
+          serviceNames: [$service.name]
+          environment: $service.environment
+          lookbackMinutes: 5
+          apiKey: $secrets.datadog.apiKey
+        outputMapping:
+          logResults: $output
+  
+  # Stage 2: Aggregation
+  - id: stage-aggregate-results
+    name: Aggregate Check Results
+    description: Collect and structure results from all parallel checks
+    type: sequential
+    dependsOn:
+      - stage-parallel-checks
+    timeout: 1000
+    
+    tasks:
+      - id: task-aggregate
+        type: transform
+        description: Aggregate results by service and check type
+        input:
+          httpResults: $stages.stage-parallel-checks.task-http-checks.output
+          dbResults: $stages.stage-parallel-checks.task-db-checks.output
+          logResults: $stages.stage-parallel-checks.task-log-checks.output
+        output: $state.aggregatedResults
+  
+  # Stage 3: Correlation
+  - id: stage-correlation
+    name: Correlate Findings
+    description: Apply decision tree to determine severity and root cause
+    type: sequential
+    dependsOn:
+      - stage-aggregate-results
+    timeout: 2000
+    
+    tasks:
+      - id: task-correlate
+        behavior: correlate-findings
+        description: Analyze aggregated results and assign severity
+        parameters:
+          results: $state.aggregatedResults
+          correlationMatrix: $config.correlationMatrix  # Optional custom matrix
+        outputMapping:
+          correlatedFindings: $output
+  
+  # Stage 4: Deduplication
+  - id: stage-deduplication
+    name: Deduplicate Alerts
+    description: Suppress duplicate alerts within 15-minute window
+    type: sequential
+    dependsOn:
+      - stage-correlation
+    timeout: 1000
+    
+    tasks:
+      - id: task-deduplicate
+        behavior: deduplicate-alerts
+        description: Remove duplicate alerts and maintain dedup cache
+        parameters:
+          alerts: $stages.stage-correlation.task-correlate.output
+          deduplicationWindow: 900000  # 15 minutes
+          cache: $state.deduplicationCache
+        outputMapping:
+          newAlerts: $output.newAlerts
+          suppressedCount: $output.suppressedAlerts | length
+        stateUpdate:
+          deduplicationCache: $output.cache
+  
+  # Stage 5: Alert Routing
+  - id: stage-alert-routing
+    name: Route Alerts
+    description: Send alerts to appropriate channels based on severity
+    type: parallel
+    dependsOn:
+      - stage-deduplication
+    timeout: 5000
+    
+    tasks:
+      # Slack routing for all severity levels (MEDIUM+)
+      - id: task-slack-routing
+        behavior: route-to-slack
+        description: Send alert to Slack for visibility
+        forEach:
+          input: $stages.stage-deduplication.task-deduplicate.newAlerts
+          as: $alert
+        condition: $alert.severity != "LOW" and $alert.severity != "OK"
+        parameters:
+          alert: $alert
+          webhookUrl: $secrets.slack.webhookUrl
+          channel: "#infrastructure"
+        retryPolicy:
+          maxAttempts: 3
+          backoffMs: 2000
+      
+      # PagerDuty routing for critical/high severity
+      - id: task-pagerduty-routing
+        behavior: route-to-pagerduty
+        description: Create PagerDuty incident for critical/high severity
+        forEach:
+          input: $stages.stage-deduplication.task-deduplicate.newAlerts
+          as: $alert
+        condition: $alert.severity == "CRITICAL" or $alert.severity == "HIGH"
+        parameters:
+          alert: $alert
+          apiKey: $secrets.pagerduty.apiKey
+          urgency: $alert.severity == "CRITICAL" ? "high" : "high"
+          serviceId: $services[$alert.service].pagerdutyServiceId
+        retryPolicy:
+          maxAttempts: 3
+          backoffMs: 2000
+      
+      # Ticket routing for new critical issues
+      - id: task-ticket-routing
+        behavior: route-to-ticket
+        description: Create support ticket for persistent critical issues
+        forEach:
+          input: $stages.stage-deduplication.task-deduplicate.newAlerts
+          as: $alert
+        condition: $alert.severity == "CRITICAL" and $alert.isNew == true
+        parameters:
+          alert: $alert
+          ticketingUrl: $secrets.ticketing.apiUrl
+          apiKey: $secrets.ticketing.apiKey
+          project: "INFRA"
+          assignee: $config.oncallEmail
+        retryPolicy:
+          maxAttempts: 2
+          backoffMs: 1000
+  
+  # Stage 6: Logging & Metrics
+  - id: stage-logging
+    name: Log Workflow Execution
+    description: Record metrics and execution details for observability
+    type: sequential
+    dependsOn:
+      - stage-alert-routing
+    timeout: 1000
+    
+    tasks:
+      - id: task-log-execution
+        type: action
+        description: Log workflow execution metrics
+        actions:
+          - type: log
+            level: info
+            message: |
+              Health check workflow completed
+              Services checked: $state.aggregatedResults | length
+              Alerts generated: $stages.stage-deduplication.task-deduplicate.newAlerts | length
+              Alerts suppressed: $stages.stage-deduplication.task-deduplicate.suppressedCount
+              Critical severity: $stages.stage-deduplication.task-deduplicate.newAlerts | select(.severity == "CRITICAL") | length
+              Execution time: $executionTime
+          
+          - type: metric
+            name: "health_check.checks_total"
+            value: $state.aggregatedResults | length
+            tags:
+              workflow: "health-check"
+              status: "completed"
+          
+          - type: metric
+            name: "health_check.alerts_generated"
+            value: $stages.stage-deduplication.task-deduplicate.newAlerts | length
+            tags:
+              workflow: "health-check"
+
+# Error Handling
+errorHandling:
+  strategy: "continue"  # Continue despite individual check failures
+  
+  handlers:
+    - stage: "stage-parallel-checks"
+      action: "log_and_continue"
+      description: If some checks fail, continue with partial results
+    
+    - stage: "stage-alert-routing"
+      action: "retry_then_log"
+      description: Retry failed alerts, log any permanent failures
+    
+    - behavior: "route-to-pagerduty"
+      action: "fallback_to_slack"
+      description: If PagerDuty fails, send to Slack as fallback
+
+# State Management
+state:
+  aggregatedResults: []
+  deduplicationCache: {}
+  correlatedFindings: []
+
+# Configuration
+config:
+  services:
+    - id: "api-service"
+      name: "api-service"
+      environment: "production"
+      httpEndpoint: "https://api.example.com/health"
+      dbEnabled: true
+      dbType: "postgres"
+      dbConnectionString: "postgres://user:pass@db.example.com:5432/api"
+      pagerdutyServiceId: "PXXXXX1"
+    
+    - id: "worker-service"
+      name: "worker-service"
+      environment: "production"
+      httpEndpoint: "https://worker.example.com/health"
+      dbEnabled: true
+      dbType: "postgres"
+      dbConnectionString: "postgres://user:pass@db.example.com:5432/worker"
+      pagerdutyServiceId: "PXXXXX2"
+    
+    # ... up to 50 services
+  
+  correlationMatrix:
+    # Reference to external correlation rules
+    source: "file:///config/health-correlation-matrix.json"
+  
+  oncallEmail: "oncall@example.com"
+
+# Secrets (populated from environment or vault)
+secrets:
+  datadog:
+    apiKey: "${DATADOG_API_KEY}"
+  slack:
+    webhookUrl: "${SLACK_WEBHOOK_URL}"
+  pagerduty:
+    apiKey: "${PAGERDUTY_API_KEY}"
+  ticketing:
+    apiUrl: "${TICKETING_API_URL}"
+    apiKey: "${TICKETING_API_KEY}"
+
+# Output Schema
+outputs:
+  summary:
+    type: object
+    properties:
+      totalServices: integer
+      checksRun: integer
+      alertsGenerated: integer
+      alertsSuppressed: integer
+      criticalCount: integer
+      highCount: integer
+      workflowStatus: string
+      executionTime: integer
+  
+  detailedFindings:
+    type: array
+    items:
+      $ref: "#/components/schemas/Finding"
+
+# Logging
+logging:
+  level: "info"
+  format: "json"
+  includeTimestamp: true
+  includeContextId: true
+
+# Versioning & Metadata
+metadata:
+  version: "1.0"
+  author: "Swamp Club Demo"
+  createdAt: "2026-12-19"
+  lastModified: "2026-12-19"
+  status: "stable"
+  tags:
+    - "monitoring"
+    - "health-check"
+    - "critical"
+  documentation: "health-plan.md"
+
+# Monitoring & Observability
+observability:
+  tracing:
+    enabled: true
+    samplingRate: 0.1  # Sample 10% of runs
+  
+  metrics:
+    enabled: true
+    interval: 60000  # Push metrics every minute
+  
+  healthCheck:
+    enabled: true
+    path: "/health"
+    interval: 30000  # Check workflow health every 30 seconds

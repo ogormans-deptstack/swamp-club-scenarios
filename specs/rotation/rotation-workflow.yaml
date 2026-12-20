@@ -1,0 +1,611 @@
+---
+# Swamp Club Credential Rotation Scenario 2 - Workflow Definition
+# EGM-style workflow with ordered dependencies and parallel execution
+
+workflow:
+  id: credential-rotation-postgres
+  name: Credential Rotation Workflow (PostgreSQL)
+  description: >
+    Automate database credential rotation with zero-secret-exposure audit trail.
+    Demonstrates EGM-style ordered behavior execution with parallel stages,
+    automatic rollback on failure, and Slack notifications.
+  
+  version: "1.0.0"
+  
+  # Workflow metadata
+  metadata:
+    created_by: "swamp-infrastructure-team"
+    created_at: "2026-12-19T12:00:00Z"
+    last_updated: "2026-12-19T12:00:00Z"
+    tags:
+      - "credential-rotation"
+      - "security"
+      - "database"
+      - "postgres"
+    
+    # Security & compliance
+    compliance:
+      standards:
+        - "SOC2"
+        - "ISO27001"
+      requires_audit_log: true
+      requires_approval: "production_only"
+      secret_redaction: "mandatory"
+
+
+  # Input parameters for the workflow
+  inputs:
+    # Service & Environment Configuration
+    - name: service_name
+      type: string
+      description: "Service identifier (e.g., postgres-prod, postgres-staging)"
+      required: true
+      example: "postgres-prod"
+      validation:
+        pattern: "^[a-z0-9-]+$"
+        min_length: 3
+        max_length: 50
+    
+    - name: environment
+      type: string
+      description: "Target environment"
+      required: true
+      enum: ["development", "staging", "production"]
+    
+    - name: triggered_by
+      type: string
+      description: "User or system that triggered rotation (for audit)"
+      required: true
+      example: "automation-scheduler"
+    
+    - name: approval_ticket_id
+      type: string
+      description: "Change ticket ID (required for production)"
+      required: false
+      example: "CHANGE-2026-12345"
+    
+    # Database Configuration
+    - name: db_host
+      type: string
+      description: "Database hostname or IP"
+      required: true
+      example: "postgres-prod.internal"
+    
+    - name: db_port
+      type: number
+      description: "Database port"
+      required: false
+      default: 5432
+    
+    - name: db_name
+      type: string
+      description: "Database name for connection"
+      required: true
+      example: "postgres"
+    
+    - name: db_user
+      type: string
+      description: "Database user to rotate"
+      required: true
+      example: "app_service"
+    
+    - name: db_super_user
+      type: string
+      description: "Privileged user for ALTER ROLE"
+      required: true
+      example: "postgres"
+    
+    - name: db_super_user_password_secret_ref
+      type: string
+      description: "Reference to K8s secret or Vault path for super user password"
+      required: true
+      example: "k8s://default/postgres-admin-creds#password"
+      redacted: true
+    
+    # Vault Configuration
+    - name: vault_addr
+      type: string
+      description: "Vault server address"
+      required: true
+      example: "https://vault.internal:8200"
+    
+    - name: vault_token_secret_ref
+      type: string
+      description: "Reference to Vault token (K8s secret or Vault path)"
+      required: true
+      example: "k8s://swamp-system/vault-auth#token"
+      redacted: true
+    
+    - name: vault_secret_path
+      type: string
+      description: "Base path in Vault for storing secrets"
+      required: false
+      default: "secret-data/database-credentials"
+    
+    # Kubernetes Configuration
+    - name: k8s_namespace
+      type: string
+      description: "K8s namespace for application"
+      required: true
+      example: "production"
+    
+    - name: k8s_secret_name
+      type: string
+      description: "K8s secret name containing DB credentials"
+      required: true
+      example: "postgres-prod-credentials"
+    
+    - name: k8s_secret_key
+      type: string
+      description: "Key within secret for password"
+      required: false
+      default: "password"
+    
+    - name: app_deployment_name
+      type: string
+      description: "Deployment name to restart"
+      required: true
+      example: "app-service"
+    
+    # Communication Configuration
+    - name: slack_webhook_url_secret_ref
+      type: string
+      description: "Reference to Slack webhook URL"
+      required: true
+      example: "k8s://swamp-system/slack-credentials#webhook"
+      redacted: true
+    
+    - name: slack_channel
+      type: string
+      description: "Slack channel for notifications"
+      required: false
+      default: "#credential-rotations"
+    
+    - name: mention_on_call
+      type: boolean
+      description: "Mention on-call engineer on notification"
+      required: false
+      default: false
+    
+    # Advanced Configuration
+    - name: password_length
+      type: number
+      description: "Generated password length"
+      required: false
+      default: 32
+    
+    - name: connection_drain_timeout_s
+      type: number
+      description: "Time to wait for existing connections to drain"
+      required: false
+      default: 30
+    
+    - name: connection_test_max_retries
+      type: number
+      description: "Max attempts to test new connection"
+      required: false
+      default: 5
+    
+    - name: pod_rollout_timeout_s
+      type: number
+      description: "Max time to wait for pod restart"
+      required: false
+      default: 300
+
+
+  # Output summary from workflow
+  outputs:
+    - name: rotation_status
+      type: string
+      enum: ["succeeded", "failed", "rolled_back", "manual_intervention_required"]
+      description: "Overall workflow outcome"
+    
+    - name: rotation_id
+      type: string
+      description: "Unique workflow execution ID"
+      example: "rotation-20261219-143022-a7f9d2c1"
+    
+    - name: duration_seconds
+      type: number
+      description: "Total rotation time"
+      example: 180
+    
+    - name: completed_at
+      type: string
+      description: "ISO 8601 completion timestamp"
+      example: "2026-12-19T14:32:30Z"
+    
+    - name: audit_log_reference
+      type: string
+      description: "Link to Vault audit log entries"
+      example: "vault://audit?rotation_id=rotation-20261219-143022-a7f9d2c1"
+    
+    - name: failed_step
+      type: string
+      description: "Which step failed (if status = failed)"
+      enum: ["generate-secret", "rotate-db-password", "update-app-config", "test-connection", "rollback"]
+    
+    - name: failure_reason
+      type: string
+      description: "Reason for failure"
+      example: "Connection test failed after 5 retries"
+
+
+  # Stage definitions with execution order
+  stages:
+    
+    # Stage 1: Initialization and validation
+    - stage_id: stage-1-init
+      stage_name: "Initialize & Validate"
+      parallel: false
+      steps:
+        
+        - step_id: validate-inputs
+          behavior: "validate-inputs-builtin"
+          description: "Validate all input parameters"
+          inputs:
+            environment: "{{ workflow.inputs.environment }}"
+            service_name: "{{ workflow.inputs.service_name }}"
+            approval_ticket_id: "{{ workflow.inputs.approval_ticket_id }}"
+            environment_requires_approval: true
+        
+        - step_id: check-prerequisites
+          behavior: "check-prerequisites-builtin"
+          description: "Verify vault, database, and k8s connectivity"
+          depends_on: ["validate-inputs"]
+          inputs:
+            vault_addr: "{{ workflow.inputs.vault_addr }}"
+            db_host: "{{ workflow.inputs.db_host }}"
+            db_port: "{{ workflow.inputs.db_port }}"
+            k8s_namespace: "{{ workflow.inputs.k8s_namespace }}"
+        
+        - step_id: await-approval
+          behavior: "await-approval-builtin"
+          description: "Wait for approval if production environment"
+          depends_on: ["check-prerequisites"]
+          inputs:
+            environment: "{{ workflow.inputs.environment }}"
+            service_name: "{{ workflow.inputs.service_name }}"
+            approval_timeout_s: 3600
+            slack_webhook: "{{ secrets.resolve(workflow.inputs.slack_webhook_url_secret_ref) }}"
+
+
+    # Stage 2: Secret generation
+    - stage_id: stage-2-generate
+      stage_name: "Generate New Secret"
+      parallel: false
+      steps:
+        
+        - step_id: generate-secret
+          behavior: "generate-secret"
+          description: "Generate new password in Vault"
+          depends_on: ["stage-1-init:await-approval"]
+          inputs:
+            vault_addr: "{{ workflow.inputs.vault_addr }}"
+            vault_token: "{{ secrets.resolve(workflow.inputs.vault_token_secret_ref) }}"
+            service_name: "{{ workflow.inputs.service_name }}"
+            environment: "{{ workflow.inputs.environment }}"
+            password_length: "{{ workflow.inputs.password_length }}"
+          outputs_mapping:
+            secret_id: "generated_secret_id"
+            secret_version: "generated_secret_version"
+            generated_at: "secret_generated_at"
+
+
+    # Stage 3: Parallel execution (rotate DB + update app config)
+    - stage_id: stage-3-apply-changes
+      stage_name: "Apply Changes (Parallel)"
+      parallel: true
+      failure_mode: "all_or_nothing"
+      description: "Rotate DB password and update app config simultaneously"
+      steps:
+        
+        - step_id: rotate-db-password
+          behavior: "rotate-db-password"
+          description: "Update database password"
+          depends_on: ["stage-2-generate:generate-secret"]
+          inputs:
+            secret_id: "{{ stages.stage-2-generate.outputs.generated_secret_id }}"
+            db_host: "{{ workflow.inputs.db_host }}"
+            db_port: "{{ workflow.inputs.db_port }}"
+            db_name: "{{ workflow.inputs.db_name }}"
+            db_user: "{{ workflow.inputs.db_user }}"
+            super_user: "{{ workflow.inputs.db_super_user }}"
+            super_user_password: "{{ secrets.resolve(workflow.inputs.db_super_user_password_secret_ref) }}"
+            vault_addr: "{{ workflow.inputs.vault_addr }}"
+            vault_token: "{{ secrets.resolve(workflow.inputs.vault_token_secret_ref) }}"
+            connection_drain_timeout_s: "{{ workflow.inputs.connection_drain_timeout_s }}"
+          outputs_mapping:
+            status: "db_rotation_status"
+            executed_at: "db_rotation_executed_at"
+        
+        - step_id: update-app-config
+          behavior: "update-app-config"
+          description: "Update K8s secret with new password"
+          depends_on: ["stage-2-generate:generate-secret"]
+          inputs:
+            secret_id: "{{ stages.stage-2-generate.outputs.generated_secret_id }}"
+            vault_addr: "{{ workflow.inputs.vault_addr }}"
+            vault_token: "{{ secrets.resolve(workflow.inputs.vault_token_secret_ref) }}"
+            k8s_namespace: "{{ workflow.inputs.k8s_namespace }}"
+            k8s_secret_name: "{{ workflow.inputs.k8s_secret_name }}"
+            secret_key: "{{ workflow.inputs.k8s_secret_key }}"
+            app_deployment_name: "{{ workflow.inputs.app_deployment_name }}"
+            wait_for_rollout_timeout_s: "{{ workflow.inputs.pod_rollout_timeout_s }}"
+            keep_previous_versions: 3
+          outputs_mapping:
+            secret_updated: "config_updated"
+            previous_secret_version: "previous_secret_ref"
+            deployment_rollout_status: "pods_rollout_status"
+            pods_updated: "pods_restarted_count"
+            updated_at: "config_update_time"
+
+
+    # Stage 4: Verification
+    - stage_id: stage-4-verify
+      stage_name: "Verify Connection"
+      parallel: false
+      steps:
+        
+        - step_id: test-connection
+          behavior: "test-connection"
+          description: "Test new password works"
+          depends_on: ["stage-3-apply-changes"]
+          on_failure: "invoke_rollback"
+          inputs:
+            db_host: "{{ workflow.inputs.db_host }}"
+            db_port: "{{ workflow.inputs.db_port }}"
+            db_name: "{{ workflow.inputs.db_name }}"
+            db_user: "{{ workflow.inputs.db_user }}"
+            secret_id: "{{ stages.stage-2-generate.outputs.generated_secret_id }}"
+            vault_addr: "{{ workflow.inputs.vault_addr }}"
+            vault_token: "{{ secrets.resolve(workflow.inputs.vault_token_secret_ref) }}"
+            test_query: "SELECT 1"
+            max_retry_attempts: "{{ workflow.inputs.connection_test_max_retries }}"
+            retry_delay_base_s: 5
+          outputs_mapping:
+            connection_successful: "connection_verified"
+            attempt_number: "test_attempts"
+            verified_at: "connection_test_time"
+
+
+    # Stage 5: Notification
+    - stage_id: stage-5-notify
+      stage_name: "Notify"
+      parallel: false
+      failure_mode: "ignore"
+      description: "Send notification to Slack (non-blocking)"
+      steps:
+        
+        - step_id: notify-slack-success
+          behavior: "notify-slack"
+          description: "Send success notification"
+          depends_on: ["stage-4-verify:test-connection"]
+          condition: "{{ stages.stage-4-verify.outputs.connection_verified == true }}"
+          inputs:
+            slack_webhook_url: "{{ secrets.resolve(workflow.inputs.slack_webhook_url_secret_ref) }}"
+            slack_channel: "{{ workflow.inputs.slack_channel }}"
+            service_name: "{{ workflow.inputs.service_name }}"
+            environment: "{{ workflow.inputs.environment }}"
+            status: "succeeded"
+            duration_seconds: "{{ workflow.context.elapsed_seconds }}"
+            audit_log_link: "{{ workflow.context.audit_log_url }}"
+            mention_on_call: "{{ workflow.inputs.mention_on_call }}"
+
+
+    # Stage 6: Rollback (triggered on failure)
+    - stage_id: stage-6-rollback
+      stage_name: "Automatic Rollback"
+      parallel: false
+      trigger: "on_failure"
+      description: "Revert changes if verification fails"
+      steps:
+        
+        - step_id: rollback-k8s-secret
+          behavior: "rollback-k8s-secret-builtin"
+          description: "Revert K8s secret to previous version"
+          depends_on: ["stage-4-verify:test-connection"]
+          inputs:
+            k8s_namespace: "{{ workflow.inputs.k8s_namespace }}"
+            k8s_secret_name: "{{ workflow.inputs.k8s_secret_name }}"
+            previous_secret_ref: "{{ stages.stage-3-apply-changes.outputs.previous_secret_ref }}"
+            app_deployment_name: "{{ workflow.inputs.app_deployment_name }}"
+        
+        - step_id: notify-slack-rollback
+          behavior: "notify-slack"
+          description: "Send rollback notification"
+          depends_on: ["rollback-k8s-secret"]
+          inputs:
+            slack_webhook_url: "{{ secrets.resolve(workflow.inputs.slack_webhook_url_secret_ref) }}"
+            slack_channel: "{{ workflow.inputs.slack_channel }}"
+            service_name: "{{ workflow.inputs.service_name }}"
+            environment: "{{ workflow.inputs.environment }}"
+            status: "rolled_back"
+            failed_step: "{{ workflow.context.failed_step }}"
+            failure_reason: "{{ workflow.context.failure_reason }}"
+            duration_seconds: "{{ workflow.context.elapsed_seconds }}"
+            mention_on_call: true
+            runbook_link: "https://swamp.internal/docs/rotation-failures"
+
+
+  # Error handling
+  error_handling:
+    
+    global_timeout_s: 600
+    
+    on_timeout:
+      action: "escalate"
+      notify: ["#prod-alerts"]
+      message: "Credential rotation timeout - manual intervention required"
+    
+    recoverable_errors:
+      - error_code: "VAULT_UNREACHABLE"
+        retry_strategy: "exponential_backoff"
+        max_retries: 3
+      
+      - error_code: "TEMPORARY_DB_ERROR"
+        retry_strategy: "exponential_backoff"
+        max_retries: 2
+      
+      - error_code: "K8S_API_ERROR"
+        retry_strategy: "linear_backoff"
+        max_retries: 3
+    
+    terminal_errors:
+      - error_code: "PERMISSION_DENIED"
+        action: "abort"
+      
+      - error_code: "INVALID_CREDENTIALS"
+        action: "abort"
+      
+      - error_code: "RESOURCE_NOT_FOUND"
+        action: "abort"
+
+
+  # Audit & Compliance
+  audit_requirements:
+    log_all_steps: true
+    redact_secrets: true
+    capture_inputs: true
+    capture_outputs: true
+    capture_errors: true
+    capture_timing: true
+    log_destination: "vault://audit"
+    
+    redaction_patterns:
+      - pattern: "password"
+        replacement: "****REDACTED****"
+      - pattern: "token"
+        replacement: "****REDACTED****"
+      - pattern: "secret"
+        replacement: "****REDACTED****"
+
+
+  # Notifications & Alerts
+  notifications:
+    
+    on_start:
+      channels: ["#credential-rotations"]
+      message_type: "workflow_started"
+      include_params: ["service_name", "environment", "triggered_by"]
+    
+    on_complete:
+      channels: ["#credential-rotations"]
+      message_type: "workflow_completed"
+      include_outputs: ["rotation_status", "duration_seconds"]
+    
+    on_success:
+      channels: ["#credential-rotations"]
+      message_type: "workflow_success"
+      include_outputs: ["rotation_id", "completed_at"]
+    
+    on_failure:
+      channels: ["#credential-rotations", "#prod-alerts"]
+      message_type: "workflow_failed"
+      mention_on_call: true
+      include_debug_info: true
+
+
+  # Execution context & runtime
+  runtime:
+    
+    execution_model: "sequential_with_parallel_stages"
+    dag_validation: true
+    secret_injection: true
+    audit_logging: true
+    
+    environment:
+      - name: "ROTATION_EXECUTION_ID"
+        value: "{{ workflow.context.execution_id }}"
+      - name: "ROTATION_SERVICE"
+        value: "{{ workflow.inputs.service_name }}"
+      - name: "ROTATION_ENVIRONMENT"
+        value: "{{ workflow.inputs.environment }}"
+
+
+  # Workflow lifecycle hooks
+  lifecycle:
+    
+    on_init:
+      - action: "generate_execution_id"
+      - action: "validate_inputs"
+      - action: "log_audit_entry"
+        message: "Rotation workflow initialized"
+    
+    on_complete:
+      - action: "finalize_audit_log"
+      - action: "cleanup_temporary_secrets"
+      - action: "generate_report"
+    
+    on_failure:
+      - action: "trigger_rollback_stage"
+      - action: "notify_on_call"
+      - action: "log_error_audit_entry"
+      - action: "create_incident_ticket"
+
+
+  # Success criteria
+  success_criteria:
+    - "rotation_status = succeeded"
+    - "connection_verified = true"
+    - "pods_restarted_count > 0"
+    - "audit_log_entries >= 10"
+    - "no_secrets_in_logs = true"
+    - "slack_notification_sent = true"
+
+
+  # Rollback criteria
+  rollback_criteria:
+    - "test-connection fails after max retries"
+    - "pod_rollout_status = failed"
+    - "config_updated = false"
+
+
+---
+# Workflow execution examples and templates
+
+execution_examples:
+  
+  - name: "Production PostgreSQL Rotation (Scheduled)"
+    service: postgres-prod
+    environment: production
+    triggered_by: automation-scheduler
+    approval_ticket_id: "CHANGE-2026-001234"
+    db_host: "postgres-prod-01.internal"
+    db_port: 5432
+    expected_duration_seconds: 300
+    expected_behavior: "await_approval, then execute"
+  
+  - name: "Development PostgreSQL Rotation (Ad-hoc)"
+    service: postgres-dev
+    environment: development
+    triggered_by: "alice@example.com"
+    db_host: "localhost"
+    db_port: 5432
+    expected_duration_seconds: 60
+    expected_behavior: "skip_approval, execute immediately"
+
+
+# Deployment checklist
+deployment_checklist:
+  
+  pre_deployment:
+    - "[ ] Vault server is configured and accessible"
+    - "[ ] PostgreSQL test database ready"
+    - "[ ] K8s cluster with test deployment"
+    - "[ ] Slack webhook configured"
+    - "[ ] Service account permissions verified"
+  
+  post_deployment:
+    - "[ ] Workflow executes successfully 1 time (dev)"
+    - "[ ] Workflow executes successfully 5 times (staging)"
+    - "[ ] All audit logs are present and redacted"
+    - "[ ] Slack notifications are formatted correctly"
+    - "[ ] Rollback procedure tested and working"
+  
+  production_readiness:
+    - "[ ] Approval gate is active"
+    - "[ ] On-call team trained"
+    - "[ ] Runbook reviewed and published"
+    - "[ ] Alert thresholds configured"
+    - "[ ] Cost estimates reviewed"

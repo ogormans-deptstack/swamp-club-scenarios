@@ -1,0 +1,33 @@
+{
+  "@webframp/aws/cost-explorer": {
+    "version": "2026.11.29.1",
+    "pulledAt": "2026-12-20T09:36:43.098Z",
+    "files": [
+      ".swamp/pulled-extensions/@webframp/aws/cost-explorer/dependency-audit.json",
+      ".swamp/pulled-extensions/@webframp/aws/cost-explorer/files/LICENSE.md",
+      ".swamp/pulled-extensions/@webframp/aws/cost-explorer/files/README.md",
+      ".swamp/pulled-extensions/@webframp/aws/cost-explorer/manifest.yaml",
+      ".swamp/pulled-extensions/@webframp/aws/cost-explorer/models/aws/cost_explorer.ts"
+    ],
+    "checksum": "2a146e71bf02c029bf3fb239eed443062fb754c066d238873f07924ce972d9c9",
+    "filesChecksum": "9a0bce27e1c0ad8cd1aa9a1c75e7ea266590907cbc3b1416c36b9fe985b3e129",
+    "serverUrl": "https://swamp-club.com",
+    "publishedChannel": "stable"
+  },
+  "@bixu/slack": {
+    "version": "2026.10.22.1",
+    "pulledAt": "2026-12-20T09:36:45.967Z",
+    "files": [
+      ".swamp/pulled-extensions/@bixu/slack/files/LICENSE.txt",
+      ".swamp/pulled-extensions/@bixu/slack/files/README.md",
+      ".swamp/pulled-extensions/@bixu/slack/files/slack_helpers.ts",
+      ".swamp/pulled-extensions/@bixu/slack/manifest.yaml",
+      ".swamp/pulled-extensions/@bixu/slack/models/slack.ts",
+      ".swamp/pulled-extensions/@bixu/slack/models/slack_helpers.ts"
+    ],
+    "checksum": "59c1216cae1ad383bd67ebf905b1d8fa0acffc6b81ce7ad32632e70eca3d29e9",
+    "filesChecksum": "3985ff6a3a5c7419cf530568d481ba4290c093437cf57be99e7a7c7b746bb087",
+    "serverUrl": "https://swamp-club.com",
+    "publishedChannel": "stable"
+  }
+}

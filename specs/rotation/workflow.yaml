@@ -1,0 +1,91 @@
+---
+workflow:
+  id: credential-rotation-swamp-club
+  name: Credential Rotation Workflow - Swamp Club
+  description: Automated credential rotation with testing and rollback capability
+  version: "1.0"
+
+  steps:
+    - id: step-1-generate
+      behavior: generate-secret
+      name: Generate New Secret
+      inputs:
+        secretName: "swamp-club-db-password"
+        length: 32
+      depends_on: []
+      timeout: 30s
+
+    - id: step-2-rotate-db
+      behavior: rotate-db-password
+      name: Rotate Database Password
+      inputs:
+        dbName: "swamp-club-prod"
+        oldHash: "{{ step-1-generate.outputs.hash }}"
+        newHash: "{{ step-1-generate.outputs.hash }}"
+      depends_on:
+        - step-1-generate
+      timeout: 60s
+      parallel_group: group-1
+
+    - id: step-3-update-config
+      behavior: update-app-config
+      name: Update Application Configuration
+      inputs:
+        appName: "swamp-club-api"
+        secretRef: "{{ step-1-generate.outputs.secretId }}"
+      depends_on:
+        - step-1-generate
+      timeout: 45s
+      parallel_group: group-1
+
+    - id: step-4-test-connection
+      behavior: test-connection
+      name: Test Database Connection
+      inputs:
+        appName: "swamp-club-api"
+        dbName: "swamp-club-prod"
+      depends_on:
+        - step-2-rotate-db
+        - step-3-update-config
+      timeout: 20s
+      retry:
+        max_attempts: 3
+        backoff: exponential
+        initial_delay: 5s
+        max_delay: 15s
+
+    - id: step-5-notify-slack
+      behavior: notify-slack
+      name: Notify Slack - Rotation Complete
+      inputs:
+        status: "{{ step-4-test-connection.outputs.success ? 'success' : 'failure' }}"
+        message: "Credential rotation for Swamp Club completed. Status: {{ step-4-test-connection.outputs.success ? 'SUCCESS' : 'FAILED' }}"
+      depends_on:
+        - step-4-test-connection
+      timeout: 10s
+      always_run: true
+
+  rollback:
+    - id: step-rollback-restore-password
+      behavior: rotate-db-password
+      name: Restore Previous Password
+      inputs:
+        dbName: "swamp-club-prod"
+        oldHash: "{{ step-1-generate.outputs.hash }}"
+        newHash: "{{ rollback.previous_hash }}"
+      trigger: "step-4-test-connection.outputs.success == false"
+      timeout: 60s
+
+  notifications:
+    on_failure:
+      - type: slack
+        channel: "#swamp-club-alerts"
+        mention: "@swamp-ops-team"
+    on_success:
+      - type: slack
+        channel: "#swamp-club-alerts"
+
+  config:
+    timeout: 300s
+    allow_concurrent_runs: false
+    audit_log: true

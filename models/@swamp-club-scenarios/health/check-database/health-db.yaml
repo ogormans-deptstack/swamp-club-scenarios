@@ -1,0 +1,12 @@
+type: '@swamp-club-scenarios/health/check-database'
+typeVersion: 2026.12.20.1
+id: bb109fd7-44c7-4a79-b1b1-4a92eec0b9e2
+name: health-db
+version: 1
+tags: {}
+globalArguments:
+  databases:
+    - db_name: primary
+      role: primary
+      connectionString: ${{ vault.get(default, HEALTH_DB_PRIMARY_URL) }}
+methods: {}

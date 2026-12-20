@@ -1,0 +1,10 @@
+type: '@swamp-club-scenarios/rotation/notify-slack'
+typeVersion: 2026.12.20.1
+id: 25889164-7b69-46bd-9797-014ebbec7f29
+name: rotation-notify
+version: 1
+tags: {}
+globalArguments:
+  environment: staging
+  appName: app
+methods: {}

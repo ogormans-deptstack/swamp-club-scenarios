@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/audit/report'
+typeVersion: 2026.12.20.1
+id: 4a2e65b6-b28c-42cf-89ea-d232c7c04d4c
+name: audit-report
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

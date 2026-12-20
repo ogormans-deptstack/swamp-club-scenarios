@@ -1,0 +1,21 @@
+type: '@swamp-club-scenarios/rotation/rollback'
+typeVersion: 2026.12.20.1
+id: 8f25891f-1624-4d52-85b9-24507559eef2
+name: rotation-rollback
+version: 1
+tags: {}
+globalArguments:
+  # Staging placeholders; real values go here before running with SWAMP_MOCK=false.
+  secretId: swamp/staging/app-db
+  environment: staging
+  dbUser: app_user
+  region: us-east-1
+  dbHost: app-db.staging.internal
+  dbName: app
+  dbPort: 5432
+  sslMode: verify-full
+  # Before SWAMP_MOCK=false: download https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem and set
+  # sslRootCertPath: /absolute/path/global-bundle.pem
+  adminUser: swamp_rotator
+  adminPassword: ${{ vault.get(default, RDS_ADMIN_PASSWORD) }}
+methods: {}

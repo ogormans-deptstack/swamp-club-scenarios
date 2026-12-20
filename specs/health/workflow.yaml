@@ -1,0 +1,81 @@
+workflow:
+  name: swamp-health-check-and-alert
+  description: Health check and alerting workflow for Swamp Club services
+  version: "1.0"
+
+  steps:
+    - id: check_http_all
+      behavior: check-http
+      description: Parallel health checks for all HTTP services
+      parallelism: true
+      inputs:
+        services:
+          - service_name: api-gateway
+            url: "https://api.swampclub.local/health"
+          - service_name: auth-service
+            url: "https://auth.swampclub.local/health"
+          - service_name: data-service
+            url: "https://data.swampclub.local/health"
+          - service_name: notification-service
+            url: "https://notify.swampclub.local/health"
+
+    - id: check_database_all
+      behavior: check-database
+      description: Health checks for all databases
+      inputs:
+        databases:
+          - db_name: primary-postgres
+            connectionString: "postgresql://localhost:5432/swamp_primary"
+          - db_name: replica-postgres
+            connectionString: "postgresql://replica:5432/swamp_replica"
+          - db_name: cache-redis
+            connectionString: "redis://redis.swampclub.local:6379"
+
+    - id: check_logs_all
+      behavior: check-logs
+      description: Error log analysis from multiple sources
+      inputs:
+        log_sources:
+          - source: CloudWatch
+            query_string: "severity=ERROR AND timestamp > now()-5m"
+          - source: Loki
+            query_string: "{job=\"swamp-services\"} | level=error"
+
+    - id: correlate_results
+      behavior: correlate
+      description: Correlate all health checks to determine severity
+      depends_on:
+        - check_http_all
+        - check_database_all
+        - check_logs_all
+      inputs:
+        httpResults: "$.steps.check_http_all.outputs"
+        dbResults: "$.steps.check_database_all.outputs"
+        logResults: "$.steps.check_logs_all.outputs"
+
+    - id: route_alert
+      behavior: route-alert
+      description: Route alert to notification channels if severity threshold met
+      depends_on:
+        - correlate_results
+      condition: "$.steps.correlate_results.outputs.severity in ['CRITICAL', 'HIGH']"
+      inputs:
+        severity: "$.steps.correlate_results.outputs.severity"
+        reason: "$.steps.correlate_results.outputs.reason"
+        details:
+          http_results: "$.steps.check_http_all.outputs"
+          db_results: "$.steps.check_database_all.outputs"
+          log_results: "$.steps.check_logs_all.outputs"
+          timestamp: "now()"
+
+  timeouts:
+    overall: 300s
+    step_default: 60s
+    check_http_all: 30s
+    check_database_all: 45s
+    check_logs_all: 60s
+
+  retry_policy:
+    max_retries: 2
+    backoff_multiplier: 1.5
+    initial_delay_ms: 500

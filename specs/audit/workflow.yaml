@@ -1,0 +1,74 @@
+---
+# Swamp Club Cloud Resource Audit - Workflow Definition
+# Orchestrates 5 behavior steps with parallelization and dependency management
+
+name: cloud-resource-audit
+description: Complete cloud resource audit for Swamp Club
+version: "1.0"
+
+steps:
+  # Step 1: Fetch EC2 instances
+  - id: fetch-ec2
+    name: "Fetch EC2 Instances"
+    behavior: list-ec2-instances
+    description: Query AWS for all EC2 instances
+    inputs:
+      regions:
+        - us-east-1
+        - us-west-2
+        - eu-west-1
+    timeout: 30s
+
+  # Step 2: Fetch DNS records (parallel with Step 1)
+  - id: fetch-dns
+    name: "Fetch DNS Records"
+    behavior: list-dns-records
+    description: Query DNS service for all records
+    parallel_with:
+      - fetch-ec2
+    timeout: 30s
+
+  # Step 3: Validate instance tags (depends on Step 1)
+  - id: validate-tags
+    name: "Validate Resource Tags"
+    behavior: validate-tags
+    description: Verify all instances have required tags
+    dependencies:
+      - fetch-ec2
+    inputs:
+      instances: "{{ steps.fetch-ec2.outputs.instances }}"
+    timeout: 20s
+
+  # Step 4: Compare instances to DNS (depends on Steps 1 & 2)
+  - id: compare-dns
+    name: "Compare Instances to DNS"
+    behavior: compare-dns
+    description: Identify orphaned resources and DNS mismatches
+    dependencies:
+      - fetch-ec2
+      - fetch-dns
+    inputs:
+      instances: "{{ steps.fetch-ec2.outputs.instances }}"
+      records: "{{ steps.fetch-dns.outputs.records }}"
+    timeout: 20s
+
+  # Step 5: Generate report (depends on Steps 3 & 4)
+  - id: generate-report
+    name: "Generate Audit Report"
+    behavior: report
+    description: Compile final audit findings and summary
+    dependencies:
+      - validate-tags
+      - compare-dns
+    inputs:
+      instances: "{{ steps.fetch-ec2.outputs.instances }}"
+      records: "{{ steps.fetch-dns.outputs.records }}"
+      missingTags: "{{ steps.validate-tags.outputs.missingTags }}"
+      orphaned: "{{ steps.compare-dns.outputs.orphaned }}"
+    timeout: 15s
+
+# Global workflow settings
+config:
+  stop_on_error: true
+  retry_failed_steps: false
+  output_path: "/tmp/swamp-audit/results"

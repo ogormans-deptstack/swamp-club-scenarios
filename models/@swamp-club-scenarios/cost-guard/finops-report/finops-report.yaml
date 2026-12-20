@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/cost-guard/finops-report'
+typeVersion: 2026.12.20.1
+id: 6ff73d1c-4d6f-4fd6-8659-d20841d69b3a
+name: finops-report
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

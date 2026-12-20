@@ -1,0 +1,85 @@
+---
+# Swamp Club Cloud Resource Audit - Behavior Definitions
+# Defines 5 reusable behaviors for the audit workflow
+
+behaviors:
+  - name: list-ec2-instances
+    description: Fetch EC2 instances across specified AWS regions
+    inputs:
+      regions:
+        type: array
+        items:
+          type: string
+        description: List of AWS region codes (e.g., us-east-1, us-west-2)
+    outputs:
+      instances:
+        type: array
+        description: List of EC2 instances found across regions
+    tags:
+      - aws
+      - ec2
+
+  - name: list-dns-records
+    description: Fetch all DNS records from configured DNS service
+    inputs: {}
+    outputs:
+      records:
+        type: array
+        description: List of DNS records (A, CNAME, MX, etc.)
+    tags:
+      - dns
+      - network
+
+  - name: validate-tags
+    description: Validate that EC2 instances have required resource tags
+    inputs:
+      instances:
+        type: array
+        description: List of EC2 instances to validate
+    outputs:
+      missingTags:
+        type: object
+        description: Map of instance IDs to missing tag information
+    tags:
+      - validation
+      - compliance
+
+  - name: compare-dns
+    description: Cross-reference instances against DNS records to identify orphaned resources
+    inputs:
+      instances:
+        type: array
+        description: List of EC2 instances
+      records:
+        type: array
+        description: List of DNS records
+    outputs:
+      orphaned:
+        type: array
+        description: List of instances without corresponding DNS records or vice versa
+    tags:
+      - comparison
+      - audit
+
+  - name: report
+    description: Generate final cloud resource audit summary report
+    inputs:
+      instances:
+        type: array
+        description: Original EC2 instances list
+      records:
+        type: array
+        description: Original DNS records list
+      missingTags:
+        type: object
+        description: Validation results
+      orphaned:
+        type: array
+        description: Comparison results
+    outputs:
+      summary:
+        type: object
+        description: Comprehensive audit report with findings and recommendations
+    tags:
+      - reporting
+      - audit

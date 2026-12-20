@@ -1,0 +1,328 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Cloud Resource Audit - Input/Output Schemas",
+  "description": "JSON schemas for Swamp Club audit behaviors",
+  "definitions": {
+    "ec2Instance": {
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "pattern": "^i-[a-f0-9]+$",
+          "description": "AWS EC2 instance ID"
+        },
+        "region": {
+          "type": "string",
+          "description": "AWS region"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["running", "stopped", "terminated", "pending"],
+          "description": "Instance state"
+        },
+        "type": {
+          "type": "string",
+          "description": "Instance type (t2.micro, m5.large, etc.)"
+        },
+        "privateIp": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Private IP address"
+        },
+        "publicIp": {
+          "type": ["string", "null"],
+          "format": "ipv4",
+          "description": "Public IP address if assigned"
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Resource tags"
+        },
+        "launchTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Instance launch timestamp"
+        }
+      },
+      "required": ["instanceId", "region", "state", "type"]
+    },
+    "dnsRecord": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "DNS record name/hostname"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SOA"],
+          "description": "DNS record type"
+        },
+        "value": {
+          "type": "string",
+          "description": "DNS record value (IP, hostname, etc.)"
+        },
+        "ttl": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Time to live in seconds"
+        },
+        "zone": {
+          "type": "string",
+          "description": "DNS zone/domain"
+        }
+      },
+      "required": ["name", "type", "value"]
+    },
+    "tagValidation": {
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "description": "EC2 instance ID"
+        },
+        "missingTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Required tags that are missing"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low"],
+          "description": "Severity of missing tags"
+        }
+      }
+    },
+    "orphanedResource": {
+      "type": "object",
+      "properties": {
+        "resourceId": {
+          "type": "string",
+          "description": "EC2 instance ID or DNS record name"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["instance-without-dns", "dns-without-instance", "mismatch"],
+          "description": "Type of orphaned resource"
+        },
+        "details": {
+          "type": "object",
+          "description": "Additional context about the orphaned resource"
+        }
+      },
+      "required": ["resourceId", "type"]
+    }
+  },
+  "behaviors": {
+    "list-ec2-instances": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "regions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]+-[a-z]+-[0-9]$"
+            },
+            "description": "AWS regions to query",
+            "examples": [["us-east-1", "us-west-2"]]
+          }
+        },
+        "required": ["regions"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ec2Instance"
+            },
+            "description": "List of EC2 instances"
+          }
+        },
+        "required": ["instances"]
+      }
+    },
+    "list-dns-records": {
+      "inputs": {
+        "type": "object",
+        "properties": {},
+        "description": "No inputs required"
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/dnsRecord"
+            },
+            "description": "List of DNS records"
+          }
+        },
+        "required": ["records"]
+      }
+    },
+    "validate-tags": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ec2Instance"
+            },
+            "description": "Instances to validate"
+          }
+        },
+        "required": ["instances"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "missingTags": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/definitions/tagValidation"
+            },
+            "description": "Map of instance ID to tag validation results"
+          }
+        },
+        "required": ["missingTags"]
+      }
+    },
+    "compare-dns": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ec2Instance"
+            },
+            "description": "EC2 instances to compare"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/dnsRecord"
+            },
+            "description": "DNS records to compare"
+          }
+        },
+        "required": ["instances", "records"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "orphaned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/orphanedResource"
+            },
+            "description": "List of orphaned resources"
+          }
+        },
+        "required": ["orphaned"]
+      }
+    },
+    "report": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ec2Instance"
+            }
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/dnsRecord"
+            }
+          },
+          "missingTags": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/definitions/tagValidation"
+            }
+          },
+          "orphaned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/orphanedResource"
+            }
+          }
+        },
+        "required": ["instances", "records", "missingTags", "orphaned"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "object",
+            "properties": {
+              "totalInstances": {
+                "type": "integer",
+                "description": "Total EC2 instances found"
+              },
+              "totalDnsRecords": {
+                "type": "integer",
+                "description": "Total DNS records found"
+              },
+              "instancesWithMissingTags": {
+                "type": "integer",
+                "description": "Count of instances missing required tags"
+              },
+              "orphanedCount": {
+                "type": "integer",
+                "description": "Total orphaned resources"
+              },
+              "complianceScore": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Overall compliance percentage"
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "finding": {
+                      "type": "string",
+                      "description": "Audit finding description"
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": ["critical", "high", "medium", "low"]
+                    },
+                    "recommendation": {
+                      "type": "string",
+                      "description": "Recommended action"
+                    }
+                  }
+                },
+                "description": "List of audit findings"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Audit completion time"
+              }
+            },
+            "required": ["totalInstances", "totalDnsRecords", "complianceScore", "findings", "timestamp"]
+          }
+        },
+        "required": ["summary"]
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+type: '@swamp-club-scenarios/health/check-logs'
+typeVersion: 2026.12.20.1
+id: 5bbc1cb6-b5fe-4612-819f-7f9db495a1ff
+name: health-logs
+version: 1
+tags: {}
+globalArguments:
+  # Placeholder log group; replace before running with SWAMP_MOCK=false.
+  logGroups:
+    - /swamp/demo/app
+  region: us-east-1
+  maxLogGroups: 5
+  lookbackMinutes: 5
+methods: {}

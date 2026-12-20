@@ -1,0 +1,98 @@
+behaviors:
+  - name: check-http
+    description: Check HTTP endpoint status and latency
+    inputs:
+      - name: service_name
+        type: string
+        description: Name of the service to check
+      - name: url
+        type: string
+        description: HTTP URL endpoint to monitor
+    outputs:
+      - name: status
+        type: string
+        enum: [UP, DOWN]
+        description: Service status
+      - name: latency_ms
+        type: integer
+        description: Response latency in milliseconds
+
+  - name: check-database
+    description: Check database connectivity and replication status
+    inputs:
+      - name: db_name
+        type: string
+        description: Database identifier
+      - name: connectionString
+        type: string
+        description: Database connection string
+    outputs:
+      - name: status
+        type: string
+        enum: [UP, DOWN]
+        description: Database connection status
+      - name: replicationLag_ms
+        type: integer
+        description: Replication lag in milliseconds
+
+  - name: check-logs
+    description: Analyze logs for errors from specified source
+    inputs:
+      - name: source
+        type: string
+        enum: [CloudWatch, Loki]
+        description: Log aggregation source
+      - name: query_string
+        type: string
+        description: Query/filter string for logs
+    outputs:
+      - name: errorCount
+        type: integer
+        description: Total error count in log results
+      - name: errorRate
+        type: number
+        description: Error rate as percentage (0-100)
+
+  - name: correlate
+    description: Correlate health checks to determine overall severity
+    inputs:
+      - name: httpResults
+        type: array
+        description: Array of check-http outputs
+      - name: dbResults
+        type: array
+        description: Array of check-database outputs
+      - name: logResults
+        type: array
+        description: Array of check-logs outputs
+    outputs:
+      - name: severity
+        type: string
+        enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        description: Overall severity level
+      - name: reason
+        type: string
+        description: Human-readable reason for severity determination
+
+  - name: route-alert
+    description: Route alert to appropriate notification channels
+    inputs:
+      - name: severity
+        type: string
+        enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        description: Alert severity level
+      - name: reason
+        type: string
+        description: Alert reason
+      - name: details
+        type: object
+        description: Additional alert details and metrics
+    outputs:
+      - name: channels
+        type: array
+        items:
+          type: string
+        description: Notification channels alert was sent to
+      - name: message
+        type: string
+        description: Formatted alert message sent

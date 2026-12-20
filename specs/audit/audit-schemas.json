@@ -1,0 +1,818 @@
+{
+  "version": "1.0",
+  "title": "Cloud Resource Audit - API Schemas",
+  "description": "JSON Schema definitions for all behaviors and their inputs/outputs",
+  "schemas": {
+    "EC2Instance": {
+      "type": "object",
+      "description": "AWS EC2 Instance representation",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "pattern": "^i-[0-9a-f]{17}$",
+          "description": "AWS instance ID"
+        },
+        "publicIp": {
+          "type": "string",
+          "format": "ipv4",
+          "nullable": true,
+          "description": "Public IP address if assigned"
+        },
+        "privateIp": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Private IP address"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["running", "stopped", "terminated", "stopping", "pending"]
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "launchTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "securityGroups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "groupId": {
+                "type": "string"
+              },
+              "groupName": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "rootDeviceEncryption": {
+          "type": "boolean"
+        }
+      },
+      "required": ["instanceId", "privateIp", "state", "tags"]
+    },
+    "DNSRecord": {
+      "type": "object",
+      "description": "DNS record (Route53 or other provider)",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Full DNS record name"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "SOA"]
+        },
+        "ttl": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "managedBy": {
+          "type": "string",
+          "nullable": true,
+          "description": "Resource identifier (terraform, manual, etc.)"
+        }
+      },
+      "required": ["name", "type", "ttl", "values"]
+    },
+    "CorrelationMatch": {
+      "type": "object",
+      "description": "Matched EC2 instance with DNS record",
+      "properties": {
+        "instanceId": {
+          "type": "string"
+        },
+        "dnsName": {
+          "type": "string"
+        },
+        "ipMatch": {
+          "type": "boolean"
+        },
+        "hostnameMatch": {
+          "type": "boolean"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        }
+      },
+      "required": ["instanceId", "dnsName", "ipMatch", "hostnameMatch"]
+    },
+    "CorrelationIssue": {
+      "type": "object",
+      "description": "Mismatch or anomaly found during correlation",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["ORPHANED_INSTANCE", "DANGLING_DNS", "IP_MISMATCH", "NAME_MISMATCH"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+        },
+        "resourceId": {
+          "type": "string"
+        },
+        "relatedResource": {
+          "type": "string",
+          "nullable": true
+        },
+        "recommendation": {
+          "type": "string"
+        }
+      },
+      "required": ["type", "severity", "resourceId", "recommendation"]
+    },
+    "AuditFinding": {
+      "type": "object",
+      "description": "Result of applying a single audit rule to a resource",
+      "properties": {
+        "resourceId": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string",
+          "description": "Rule identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PASS", "FAIL", "WARNING", "UNEVALUATED"]
+        },
+        "details": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+        },
+        "evidence": {
+          "type": "object",
+          "description": "Actual value vs expected"
+        },
+        "remediation": {
+          "type": "string",
+          "nullable": true
+        }
+      },
+      "required": ["resourceId", "rule", "status", "details"]
+    },
+    "AuditReport": {
+      "type": "object",
+      "description": "Complete audit report",
+      "properties": {
+        "auditId": {
+          "type": "string",
+          "pattern": "^audit-[0-9]{8}-[0-9]{6}-[a-z0-9]{8}$"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "executedBy": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETE", "PARTIAL", "FAILED", "NO_DATA"]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "resourcesAudited": {
+              "type": "integer"
+            },
+            "resourcesPassed": {
+              "type": "integer"
+            },
+            "resourcesFailed": {
+              "type": "integer"
+            },
+            "complianceScore": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 100.0
+            },
+            "criticalIssues": {
+              "type": "integer"
+            },
+            "highSeverityIssues": {
+              "type": "integer"
+            }
+          },
+          "required": ["resourcesAudited", "complianceScore"]
+        },
+        "inventorySummary": {
+          "type": "object",
+          "properties": {
+            "ec2Instances": {
+              "type": "integer"
+            },
+            "dnsRecords": {
+              "type": "integer"
+            },
+            "orphanedInstances": {
+              "type": "integer"
+            },
+            "danglingDns": {
+              "type": "integer"
+            }
+          }
+        },
+        "detailedFindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/AuditFinding"
+          }
+        },
+        "recommendations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "artifacts": {
+          "type": "object",
+          "properties": {
+            "reportFormat": {
+              "type": "string",
+              "enum": ["json", "csv", "html", "markdown"]
+            },
+            "reportContent": {
+              "type": "string",
+              "description": "Serialized report"
+            }
+          }
+        }
+      },
+      "required": ["auditId", "timestamp", "status", "summary"]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "description": "Standard error response",
+      "properties": {
+        "success": {
+          "type": "boolean",
+          "const": false
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "Error code (e.g., EC2_TIMEOUT)"
+            },
+            "message": {
+              "type": "string"
+            },
+            "details": {
+              "type": "object",
+              "nullable": true
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": ["code", "message"]
+        }
+      },
+      "required": ["success", "error"]
+    },
+    "SuccessResponse": {
+      "type": "object",
+      "description": "Standard success response wrapper",
+      "properties": {
+        "success": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "executionTimeMs": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "required": ["success", "data"]
+    }
+  },
+  "behaviors": {
+    "fetch-ec2-instances": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "awsRegions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": ["us-east-1"]
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "instanceState": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["running", "stopped", "terminated"]
+                },
+                "default": ["running"]
+              },
+              "tags": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "maxRetries": {
+            "type": "integer",
+            "default": 3
+          },
+          "retryBackoffMs": {
+            "type": "integer",
+            "default": 2000
+          }
+        },
+        "required": ["awsRegions"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/EC2Instance"
+            }
+          },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "regionsQueried": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "regionsUnavailable": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "totalCount": {
+                "type": "integer"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "executionTimeMs": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": ["instances", "metadata"]
+      },
+      "errorCodes": [
+        "EC2_ACCESS_DENIED",
+        "EC2_THROTTLE",
+        "EC2_TIMEOUT",
+        "EC2_INVALID_REGION"
+      ]
+    },
+    "fetch-dns-records": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "hostedZoneIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recordTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["A", "AAAA", "CNAME", "MX", "TXT"]
+            },
+            "default": ["A", "AAAA"]
+          },
+          "nameFilter": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": ["hostedZoneIds"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/DNSRecord"
+            }
+          },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "zonesQueried": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "zonesUnavailable": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "totalRecords": {
+                "type": "integer"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "executionTimeMs": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": ["records", "metadata"]
+      },
+      "errorCodes": [
+        "ROUTE53_ZONE_NOT_FOUND",
+        "ROUTE53_ACCESS_DENIED",
+        "ROUTE53_THROTTLE",
+        "ROUTE53_TIMEOUT"
+      ]
+    },
+    "correlate-resources": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/EC2Instance"
+            }
+          },
+          "dnsRecords": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/DNSRecord"
+            }
+          },
+          "matchStrategy": {
+            "type": "string",
+            "enum": ["ip", "hostname", "hybrid"],
+            "default": "hybrid"
+          },
+          "domainSuffix": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": ["instances", "dnsRecords"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "correlationMatrix": {
+            "type": "object",
+            "properties": {
+              "matched": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/schemas/CorrelationMatch"
+                }
+              },
+              "orphaned": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "dangling": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "unmatched": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/CorrelationIssue"
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "totalInstances": {
+                "type": "integer"
+              },
+              "totalDnsRecords": {
+                "type": "integer"
+              },
+              "matchedCount": {
+                "type": "integer"
+              },
+              "orphanedCount": {
+                "type": "integer"
+              },
+              "danglingCount": {
+                "type": "integer"
+              },
+              "matchPercentage": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "required": ["correlationMatrix", "issues", "summary"]
+      },
+      "errorCodes": [
+        "CORR_NO_DATA",
+        "CORR_FAILED"
+      ]
+    },
+    "apply-audit-rules": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/EC2Instance"
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ruleId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["naming", "tagging", "security", "encryption", "configuration"]
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+                },
+                "logic": {
+                  "type": "object"
+                },
+                "remediation": {
+                  "type": "object",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "ruleSet": {
+            "type": "string",
+            "enum": ["default", "strict", "production", "development"],
+            "default": "default"
+          }
+        },
+        "required": ["instances"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/AuditFinding"
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "pass": {
+                "type": "integer"
+              },
+              "fail": {
+                "type": "integer"
+              },
+              "warning": {
+                "type": "integer"
+              },
+              "unevaluated": {
+                "type": "integer"
+              },
+              "complianceScore": {
+                "type": "number"
+              },
+              "criticalFailures": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "required": ["findings", "summary"]
+      },
+      "errorCodes": [
+        "RULES_INVALID_SET",
+        "RULES_EXEC_FAILED"
+      ]
+    },
+    "generate-audit-report": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/EC2Instance"
+            }
+          },
+          "correlations": {
+            "type": "object"
+          },
+          "auditFindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/schemas/AuditFinding"
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": ["json", "csv", "html", "markdown"],
+            "default": "json"
+          },
+          "includeRecommendations": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": ["instances", "auditFindings"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "$ref": "#/schemas/AuditReport"
+          }
+        },
+        "required": ["report"]
+      },
+      "errorCodes": [
+        "REPORT_NO_DATA",
+        "REPORT_TEMPLATE_FAILED"
+      ]
+    },
+    "audit-log-and-persist": {
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "auditReport": {
+            "$ref": "#/schemas/AuditReport"
+          },
+          "executionTrace": {
+            "type": "object",
+            "properties": {
+              "startTime": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endTime": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "destination": {
+            "type": "string",
+            "enum": ["stdout", "file", "s3", "dynamodb", "cmdb"],
+            "default": "stdout"
+          },
+          "storagePath": {
+            "type": "string",
+            "nullable": true
+          },
+          "logLevel": {
+            "type": "string",
+            "enum": ["DEBUG", "INFO", "WARN", "ERROR"],
+            "default": "INFO"
+          }
+        },
+        "required": ["auditReport"]
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "logEntry": {
+            "type": "object",
+            "properties": {
+              "logId": {
+                "type": "string"
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "level": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "auditId": {
+                "type": "string"
+              },
+              "context": {
+                "type": "object"
+              }
+            }
+          },
+          "persistenceResult": {
+            "type": "object",
+            "properties": {
+              "success": {
+                "type": "boolean"
+              },
+              "location": {
+                "type": "string",
+                "nullable": true
+              },
+              "storageSize": {
+                "type": "integer",
+                "nullable": true
+              },
+              "error": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        },
+        "required": ["logEntry", "persistenceResult"]
+      },
+      "errorCodes": [
+        "PERSIST_UNAVAILABLE",
+        "PERSIST_PERMISSION_DENIED"
+      ]
+    }
+  }
+}

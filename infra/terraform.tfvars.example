@@ -1,0 +1,26 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. No secrets belong here.
+
+account_id          = "123456789012"
+region              = "us-east-1"
+admin_principal_arn = "arn:aws:iam::123456789012:role/swamp-human"
+human_identity_mode = "saml_federated" # or "iam_user"
+github_repo         = "your-org/swamp-club-scenarios"
+alert_email         = "alerts@example.com"
+
+monthly_budget_usd    = 50
+daily_budget_usd      = 5
+anomaly_threshold_usd = 5
+
+# Logs Insights targets for swamp-health-ro (note the trailing :*)
+log_group_arns = [
+  # "arn:aws:logs:us-east-1:123456789012:log-group:/aws/rds/instance/app-db/postgresql:*",
+]
+
+# ci_trusted_roles = ["audit", "health", "finops"] # drop "rotation" to keep rotation human-only
+
+# Set false if the account already has a default services anomaly monitor
+# create_service_anomaly_monitor       = false
+# existing_service_anomaly_monitor_arn = "arn:aws:ce::123456789012:anomalymonitor/..."
+
+# Flip to true on a later apply, once swamp-managed shows up in Billing > Cost allocation tags
+# activate_cost_allocation_tag = true

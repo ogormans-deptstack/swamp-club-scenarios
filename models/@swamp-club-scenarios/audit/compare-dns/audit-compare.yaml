@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/audit/compare-dns'
+typeVersion: 2026.12.20.1
+id: be53c1aa-3228-4330-b2bb-5f10697f76ef
+name: audit-compare
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

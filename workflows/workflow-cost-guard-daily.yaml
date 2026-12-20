@@ -1,0 +1,86 @@
+id: 179bb24e-2711-4659-9d4a-bd694e636fe1
+name: cost-guard-daily
+description: >-
+  Daily FinOps summary (Layer 2 of cost-guard). Gated by the cost-guard
+  preflight like every other workflow, then merges AWS Ops Agent for FinOps
+  findings, Cost Anomaly Detection, Cost Optimization Hub, Compute Optimizer
+  and the cost-explorer top cost drivers into one Slack summary, and meters
+  its own API spend. Read-only.
+version: 1
+trigger:
+  schedule: "0 7 * * *"
+  timezone: UTC
+  # One catch-up if serve was down (cost-guard limit: 2 runs/day).
+  catchUp:
+    policy: latest
+    maxDelay: 6h
+jobs:
+  - name: preflight
+    description: Cost guard gate (job 0) - fails the run when the decision is block
+    steps:
+      - name: preflight
+        description: Decide allow / throttle / block for this run
+        task:
+          type: behavior
+          behavior: cost-guard
+          methodName: preflight
+          inputs:
+            workflow: cost-guard-daily
+      - name: not-blocked
+        description: Stop the workflow when cost-guard says block
+        dependsOn:
+          - step: preflight
+            condition:
+              type: succeeded
+        task:
+          type: assert
+          expr: >-
+            data.latest("cost-guard", "decision-cost-guard-daily").attributes.decision != "block"
+          message: >-
+            cost-guard blocked cost-guard-daily; see the reasons in
+            data.latest("cost-guard", "decision-cost-guard-daily")
+          severity: high
+  - name: finops
+    description: Collect FinOps signals and post the prioritised summary
+    dependsOn:
+      - job: preflight
+        condition:
+          type: succeeded
+    steps:
+      - name: top-cost-drivers
+        description: Top service/usage-type cost drivers over 30 days (registry cost-explorer behavior)
+        allowFailure: true
+        task:
+          type: behavior
+          behavior: cost-explorer
+          methodName: get_top_cost_drivers
+          inputs:
+            days: 30
+            limit: 10
+      - name: finops-report
+        description: Merge Ops Agent for FinOps, anomalies, COH, Compute Optimizer and cost drivers; post to Slack
+        dependsOn:
+          - step: top-cost-drivers
+            condition:
+              type: completed
+        task:
+          type: behavior
+          behavior: finops-report
+          methodName: summarize
+          inputs:
+            postToSlack: true
+  - name: meter
+    description: Price this run from usage data and alert on spikes (last job)
+    dependsOn:
+      - job: finops
+        condition:
+          type: completed
+    steps:
+      - name: meter
+        description: Meter cost-guard-daily API spend
+        task:
+          type: behavior
+          behavior: cost-guard
+          methodName: meter
+          inputs:
+            workflow: cost-guard-daily

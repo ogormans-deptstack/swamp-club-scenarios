@@ -1,0 +1,261 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "check_http_input": {
+      "type": "object",
+      "properties": {
+        "service_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the service to check"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "HTTP URL endpoint to monitor"
+        }
+      },
+      "required": ["service_name", "url"],
+      "additionalProperties": false
+    },
+    "check_http_output": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["UP", "DOWN"],
+          "description": "Service status"
+        },
+        "latency_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Response latency in milliseconds"
+        },
+        "service_name": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["status", "latency_ms"],
+      "additionalProperties": false
+    },
+    "check_database_input": {
+      "type": "object",
+      "properties": {
+        "db_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Database identifier"
+        },
+        "connectionString": {
+          "type": "string",
+          "description": "Database connection string"
+        }
+      },
+      "required": ["db_name", "connectionString"],
+      "additionalProperties": false
+    },
+    "check_database_output": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["UP", "DOWN"],
+          "description": "Database connection status"
+        },
+        "replicationLag_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Replication lag in milliseconds"
+        },
+        "db_name": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["status", "replicationLag_ms"],
+      "additionalProperties": false
+    },
+    "check_logs_input": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": ["CloudWatch", "Loki"],
+          "description": "Log aggregation source"
+        },
+        "query_string": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Query/filter string for logs"
+        }
+      },
+      "required": ["source", "query_string"],
+      "additionalProperties": false
+    },
+    "check_logs_output": {
+      "type": "object",
+      "properties": {
+        "errorCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Total error count in log results"
+        },
+        "errorRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Error rate as percentage"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["CloudWatch", "Loki"]
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["errorCount", "errorRate"],
+      "additionalProperties": false
+    },
+    "correlate_input": {
+      "type": "object",
+      "properties": {
+        "httpResults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/check_http_output"
+          },
+          "description": "Array of HTTP check results"
+        },
+        "dbResults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/check_database_output"
+          },
+          "description": "Array of database check results"
+        },
+        "logResults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/check_logs_output"
+          },
+          "description": "Array of log analysis results"
+        }
+      },
+      "required": ["httpResults", "dbResults", "logResults"],
+      "additionalProperties": false
+    },
+    "correlate_output": {
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": "string",
+          "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"],
+          "description": "Overall severity level"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable reason for severity"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["severity", "reason"],
+      "additionalProperties": false
+    },
+    "route_alert_input": {
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": "string",
+          "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {
+          "type": "object",
+          "description": "Additional alert details and metrics"
+        }
+      },
+      "required": ["severity", "reason", "details"],
+      "additionalProperties": false
+    },
+    "route_alert_output": {
+      "type": "object",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Notification channels alert was sent to"
+        },
+        "message": {
+          "type": "string",
+          "description": "Formatted alert message sent"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["channels", "message"],
+      "additionalProperties": false
+    }
+  },
+  "behaviors": {
+    "check-http": {
+      "inputs": {
+        "$ref": "#/definitions/check_http_input"
+      },
+      "outputs": {
+        "$ref": "#/definitions/check_http_output"
+      }
+    },
+    "check-database": {
+      "inputs": {
+        "$ref": "#/definitions/check_database_input"
+      },
+      "outputs": {
+        "$ref": "#/definitions/check_database_output"
+      }
+    },
+    "check-logs": {
+      "inputs": {
+        "$ref": "#/definitions/check_logs_input"
+      },
+      "outputs": {
+        "$ref": "#/definitions/check_logs_output"
+      }
+    },
+    "correlate": {
+      "inputs": {
+        "$ref": "#/definitions/correlate_input"
+      },
+      "outputs": {
+        "$ref": "#/definitions/correlate_output"
+      }
+    },
+    "route-alert": {
+      "inputs": {
+        "$ref": "#/definitions/route_alert_input"
+      },
+      "outputs": {
+        "$ref": "#/definitions/route_alert_output"
+      }
+    }
+  }
+}

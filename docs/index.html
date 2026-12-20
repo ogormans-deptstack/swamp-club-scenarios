@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swamp Club Scenarios: Audit, Rotation, Health & Cost Guard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: #f7f9fc;
+        }
+        .container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
+        
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 3rem 2rem;
+            border-radius: 12px;
+            margin-bottom: 3rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+        header h1 { font-size: 2.5rem; margin-bottom: 0.5rem; }
+        header p { font-size: 1.1rem; opacity: 0.95; }
+        
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-bottom: 3rem; }
+        .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2rem; }
+        .grid-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 2rem; }
+        
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 1.5rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            border-left: 4px solid #667eea;
+            transition: box-shadow 0.2s, transform 0.2s;
+        }
+        .card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.12); transform: translateY(-2px); }
+        
+        .card.audit { border-left-color: #3b82f6; }
+        .card.rotation { border-left-color: #ef4444; }
+        .card.health { border-left-color: #10b981; }
+        .card.cost { border-left-color: #f59e0b; }
+        .card.setup { border-left-color: #8b5cf6; }
+        
+        h2 { font-size: 1.8rem; margin-bottom: 1rem; color: #1f2937; }
+        h3 { font-size: 1.3rem; margin: 1.5rem 0 0.8rem 0; color: #374151; }
+        h4 { font-size: 1.1rem; margin: 1rem 0 0.5rem 0; color: #4b5563; font-weight: 600; }
+        
+        .scenario-title {
+            display: flex;
+            align-items: center;
+            gap: 0.8rem;
+            margin-bottom: 1rem;
+        }
+        .emoji { font-size: 1.5rem; }
+        
+        .badge {
+            display: inline-block;
+            padding: 0.4rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-right: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        .badge.read-only { background: #dbeafe; color: #1e40af; }
+        .badge.write { background: #fee2e2; color: #991b1b; }
+        .badge.control { background: #fef3c7; color: #92400e; }
+        .badge.secure { background: #d1fae5; color: #065f46; }
+        .badge.test { background: #f3e8ff; color: #6b21a8; }
+        
+        ul { margin-left: 1.5rem; margin-bottom: 1rem; }
+        li { margin-bottom: 0.5rem; }
+        
+        .workflow-box {
+            background: #f3f4f6;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            padding: 1rem;
+            margin: 1rem 0;
+            font-family: 'Monaco', 'Courier New', monospace;
+            font-size: 0.9rem;
+        }
+        
+        .todo {
+            background: #fef08a;
+            border-left: 4px solid #eab308;
+            padding: 1rem;
+            border-radius: 6px;
+            margin: 1rem 0;
+        }
+        .todo strong { color: #854d0e; }
+        
+        .success {
+            background: #d1fae5;
+            border-left: 4px solid #10b981;
+            padding: 1rem;
+            border-radius: 6px;
+            margin: 1rem 0;
+        }
+        .success strong { color: #065f46; }
+        
+        .scaling-path {
+            background: white;
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border: 2px solid #667eea;
+        }
+        
+        .phase {
+            margin: 1.5rem 0;
+            padding-left: 1rem;
+            border-left: 3px solid #667eea;
+        }
+        
+        .phase.active { border-left-color: #10b981; background: #f0fdf4; padding: 1rem; border-radius: 6px; }
+        .phase.future { border-left-color: #9ca3af; opacity: 0.8; }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+            font-size: 0.95rem;
+        }
+        th { background: #f3f4f6; padding: 0.8rem; text-align: left; font-weight: 600; border-bottom: 2px solid #d1d5db; }
+        td { padding: 0.8rem; border-bottom: 1px solid #e5e7eb; }
+        tr:last-child td { border-bottom: none; }
+        
+        .code-block {
+            background: #1f2937;
+            color: #e5e7eb;
+            padding: 1rem;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin: 1rem 0;
+            font-family: 'Monaco', 'Courier New', monospace;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+        
+        .footer {
+            background: white;
+            border-top: 2px solid #e5e7eb;
+            padding: 2rem;
+            margin-top: 3rem;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            color: #666;
+        }
+        
+        .metric {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin: 1rem 0;
+        }
+        .metric-item {
+            background: #f9fafb;
+            padding: 0.8rem;
+            border-radius: 6px;
+            border-left: 3px solid #667eea;
+        }
+        .metric-label { font-weight: 600; color: #374151; }
+        .metric-value { font-size: 1.3rem; color: #667eea; font-weight: bold; margin-top: 0.3rem; }
+        
+        @media (max-width: 1024px) {
+            .grid-3 { grid-template-columns: 1fr 1fr; }
+            .grid-4 { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-width: 768px) {
+            .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+            header h1 { font-size: 1.8rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- HEADER -->
+        <header>
+            <h1>🏊 Swamp Club Scenarios</h1>
+            <p>Secure AWS infrastructure automation with built-in cost controls. Demo workflows for audit, rotation, health monitoring, and FinOps.</p>
+        </header>
+
+        <!-- QUICK STATS -->
+        <div class="card setup" style="margin-bottom: 2rem;">
+            <h3>📊 Project Status</h3>
+            <div class="metric">
+                <div class="metric-item">
+                    <div class="metric-label">Test Coverage</div>
+                    <div class="metric-value">224 ✅</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">Behaviors</div>
+                    <div class="metric-value">4</div>
+                </div>
+            </div>
+            <div class="metric">
+                <div class="metric-item">
+                    <div class="metric-label">Infrastructure as Code</div>
+                    <div class="metric-value">OpenTofu ✓</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">Runtime</div>
+                    <div class="metric-value">Deno + Swamp</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- THE 3 SCENARIOS -->
+        <h2 style="margin-bottom: 1.5rem;">The 3 Core Scenarios</h2>
+        
+        <div class="grid-3">
+            <!-- AUDIT -->
+            <div class="card audit">
+                <div class="scenario-title">
+                    <span class="emoji">🔍</span>
+                    <h3 style="margin: 0;">Cloud Resource Audit</h3>
+                </div>
+                <span class="badge read-only">READ-ONLY</span>
+                <span class="badge test">MOCK READY</span>
+                
+                <h4>What it does</h4>
+                <ul>
+                    <li>Inventories EC2 instances across N regions</li>
+                    <li>Lists Route53 hosted zones & records</li>
+                    <li>Validates required tags on all instances</li>
+                    <li>Finds dangling DNS records</li>
+                    <li>Detects instances without DNS entries</li>
+                    <li>Generates compliance summary + recommendations</li>
+                </ul>
+                
+                <h4>Who it protects</h4>
+                <ul>
+                    <li>Infrastructure teams: visibility into tagging and DNS drift</li>
+                    <li>Security teams: unused/untagged resources = attack surface</li>
+                    <li>Compliance officers: audit trail for cost allocation tags</li>
+                </ul>
+                
+                <h4>Cost (~$0.001–$0.01/run)</h4>
+                <ul>
+                    <li>EC2 Describe* calls: free</li>
+                    <li>Route53 API calls: free</li>
+                    <li>No Cost Explorer calls</li>
+                </ul>
+            </div>
+
+            <!-- ROTATION -->
+            <div class="card rotation">
+                <div class="scenario-title">
+                    <span class="emoji">🔑</span>
+                    <h3 style="margin: 0;">Credential Rotation</h3>
+                </div>
+                <span class="badge write">DESTRUCTIVE</span>
+                <span class="badge secure">SAFE MODE</span>
+                <span class="badge test">MOCK READY</span>
+                
+                <h4>What it does</h4>
+                <ul>
+                    <li>Generates new Postgres passwords (cryptographically safe)</li>
+                    <li>Stores in Secrets Manager with SCRAM-SHA-256 verifier</li>
+                    <li>Updates database credentials (never transmits plaintext)</li>
+                    <li>Publishes secret to app config (sequential, never parallel)</li>
+                    <li>Tests new credentials before closing</li>
+                    <li>Rolls back on failure (restore old password, re-stage secret)</li>
+                </ul>
+                
+                <h4>What makes it safe</h4>
+                <ul>
+                    <li><strong>No password ever appears in logs</strong> — all output redacted</li>
+                    <li><strong>Sequential not parallel:</strong> DB accepts new password before app reads it</li>
+                    <li><strong>Automatic rollback:</strong> test-connection failure → ALTER USER back to old, re-stage secret</li>
+                    <li><strong>TLS verify-full:</strong> RDS CA bundle cert validation</li>
+                </ul>
+                
+                <h4>Cost (~$0.001/run)</h4>
+                <ul>
+                    <li>Secrets Manager API: $0.000005 × calls</li>
+                    <li>No RDS modifications (direct SQL ALTER ROLE)</li>
+                </ul>
+            </div>
+
+            <!-- HEALTH -->
+            <div class="card health">
+                <div class="scenario-title">
+                    <span class="emoji">❤️</span>
+                    <h3 style="margin: 0;">Health Check & Alert</h3>
+                </div>
+                <span class="badge read-only">READ-ONLY</span>
+                <span class="badge control">ALERTING</span>
+                <span class="badge test">MOCK READY</span>
+                
+                <h4>What it does</h4>
+                <ul>
+                    <li>HTTP health checks (services + uptime endpoints)</li>
+                    <li>Database connection probe + latency query</li>
+                    <li>CloudWatch Logs Insights: errors, latency anomalies</li>
+                    <li>Correlates 3 signals → LOW/MEDIUM/HIGH/CRITICAL</li>
+                    <li>Routes by severity: CRITICAL→PagerDuty+SMS+Slack, HIGH→PagerDuty+Slack, MEDIUM→Slack (optional)</li>
+                    <li><strong>Dedupes alerts:</strong> fingerprint-based, suppresses duplicates within 1h, escalation HIGH→CRITICAL never suppressed</li>
+                </ul>
+                
+                <h4>What teams see</h4>
+                <ul>
+                    <li><strong>On-call engineer:</strong> severity-routed Slack/PagerDuty/SMS</li>
+                    <li><strong>Engineering manager:</strong> daily summary of incidents</li>
+                    <li><strong>CTO/Infrastructure:</strong> service health trends in dashboards</li>
+                </ul>
+                
+                <h4>Cost (~$0.001–$0.05/run)</h4>
+                <ul>
+                    <li>CloudWatch Logs Insights: $0.005 per GB scanned</li>
+                    <li>GetMetricData: $0.00001 per 1,000 metrics</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- COST GUARD: THE GUARDIAN -->
+        <div style="margin-top: 3rem;">
+            <h2>🛡️ Cost Guard: The Budget Guardian</h2>
+            <div class="card cost">
+                <p><strong>Purpose:</strong> Prevents the other 3 scenarios from spiking AWS costs. Runs as the first job in every workflow, decides whether to allow/throttle/block.</p>
+                
+                <h4>Two-layer protection</h4>
+                <table>
+                    <tr>
+                        <th>Layer</th>
+                        <th>What</th>
+                        <th>Where</th>
+                        <th>Latency</th>
+                    </tr>
+                    <tr>
+                        <td><strong>Layer 1: In-workflow</strong></td>
+                        <td>Preflight (checks budget), Meter (records run cost)</td>
+                        <td>cost-guard behavior (methods preflight + meter)</td>
+                        <td>&lt;100ms</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Layer 2: Continuous</strong></td>
+                        <td>AWS Budgets (kill-switch), Cost Anomaly Detection, FinOps agent</td>
+                        <td>AWS infrastructure (OpenTofu modules)</td>
+                        <td>Hourly review + alerts</td>
+                    </tr>
+                </table>
+                
+                <h4>Budget sources (metered vs. account-wide)</h4>
+                <table>
+                    <tr>
+                        <th>Source</th>
+                        <th>Use case</th>
+                        <th>How it judges</th>
+                        <th>AWS calls</th>
+                    </tr>
+                    <tr>
+                        <td><strong>metered</strong></td>
+                        <td><strong>Any account</strong>, including one shared with other teams</td>
+                        <td>Swamp's OWN recorded spend (all workflows, this month)</td>
+                        <td>0 (free)</td>
+                    </tr>
+                    <tr>
+                        <td><strong>account</strong></td>
+                        <td><strong>Dedicated account</strong> (only swamp runs)</td>
+                        <td>Account-wide Cost Explorer + Budgets</td>
+                        <td>3 calls @ $0.01 each</td>
+                    </tr>
+                </table>
+                
+                <h4>Decision logic</h4>
+                <ul>
+                    <li><strong>Block:</strong> forecast ≥ 100% of budget OR month-to-date ≥ 95% hard cap</li>
+                    <li><strong>Throttle:</strong> forecast ≥ 80% (skip expensive logs/checks, essential workflows continue)</li>
+                    <li><strong>Allow:</strong> spend is healthy, run everything</li>
+                </ul>
+                
+                <h4>Alerting & visibility</h4>
+                <ul>
+                    <li>Spike detection: when a run costs &gt;2x rolling average → Slack alert</li>
+                    <li>Daily FinOps report: top cost drivers, anomalies, recommendations (uses AWS Ops Agent for FinOps)</li>
+                    <li>Every run writes: `decision-<workflow>` resource with reasons, spendSource (metered|account), cost data</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- FREE PLAN SETUP & TESTING -->
+        <div style="margin-top: 3rem;">
+            <h2>🚀 Free Plan Setup & Testing</h2>
+            
+            <div class="card setup">
+                <h3>Account: free-plan account (&lt;ACCOUNT_ID&gt;)</h3>
+                <p><strong>Target:</strong> AWS Free plan account ($100 credits, ends 2027-06-20)</p>
+                <p><strong>Auth:</strong> IAM user + passkey (no access keys, no Org/SSO)</p>
+                
+                <h4>Free plan constraints</h4>
+                <ul>
+                    <li>❌ No AWS Organizations (so no SCPs; use IAM boundary instead)</li>
+                    <li>❌ Paid features (e.g., Unused IAM Access Analyzer, unused KMS) must be disabled to conserve credits</li>
+                    <li>❌ Account closes when credits run out or 2027-06-20, unless upgraded</li>
+                    <li>✅ CloudTrail (management events, first copy free) + S3 SSE (free) instead of KMS ($1/month)</li>
+                    <li>✅ Budgets track gross usage (not credits-netted), so alerts fire before $100 burns away</li>
+                </ul>
+                
+                <div class="success">
+                    <strong>✅ Already committed & tested in mock mode:</strong><br>
+                    224 tests passing · lint/fmt/check clean · audit summary correct · rotation staging safe · health dedup working · cost-guard blocks when over-budget
+                </div>
+                
+                <h4 style="margin-top: 1.5rem;">TODOs to fill before testing</h4>
+                <div class="todo">
+                    <strong>File:</strong> <code>infra/terraform.tfvars</code><br>
+                    <strong>Line 10:</strong> Replace the placeholder with the IAM user name you'll create<br>
+                    <code style="display: block; margin: 0.5rem 0; padding: 0.5rem; background: #fff; border-left: 2px solid #eab308;">admin_principal_arn = "arn:aws:iam::&lt;ACCOUNT_ID&gt;:user/YOUR-IAM-USERNAME"</code>
+                </div>
+                
+                <div class="todo">
+                    <strong>File:</strong> <code>infra/terraform.tfvars</code><br>
+                    <strong>Line 14:</strong> Provide your alert email<br>
+                    <code style="display: block; margin: 0.5rem 0; padding: 0.5rem; background: #fff; border-left: 2px solid #eab308;">alert_email = "your-email@example.com"</code>
+                </div>
+            </div>
+        </div>
+
+        <!-- TESTING STEPS -->
+        <div style="margin-top: 2rem;">
+            <h2>📋 Testing Steps (5 phases)</h2>
+            
+            <div class="phase active">
+                <h4>Phase 1: Console Setup (manual, one-time)</h4>
+                <ol>
+                    <li>Log in to AWS console as <strong>root</strong></li>
+                    <li>Add a <strong>passkey MFA</strong> device (phishing-resistant)</li>
+                    <li>Verify no root access keys exist</li>
+                    <li>Create one <strong>IAM user</strong>:
+                        <ul style="margin-top: 0.5rem;">
+                            <li>Console access only (no access keys)</li>
+                            <li>Add passkey MFA</li>
+                            <li>Name: your choice</li>
+                        </ul>
+                    </li>
+                    <li>Attach policies: <code>AdministratorAccess</code> (temporary) + <code>SignInLocalDevelopmentAccess</code></li>
+                </ol>
+                <p style="margin-top: 1rem; color: #666;"><em>Time: ~5 min | Why: Passkey is phishing-resistant. The user can then use `aws login` for CLI/SDK access with 15-min tokens (auto-refresh up to 12h).</em></p>
+            </div>
+            
+            <div class="phase active">
+                <h4>Phase 2: Fill TODOs & Configure AWS CLI</h4>
+                <ol>
+                    <li>Edit <code>infra/terraform.tfvars</code> (see TODOs above)</li>
+                    <li>Run login script:
+                        <div class="code-block">scripts/aws-login.sh configure --account-id &lt;ACCOUNT_ID&gt; \
+  --mode iam_user --user &lt;iam-user&gt;</div>
+                    </li>
+                    <li>Log in to the console in your browser:
+                        <div class="code-block">scripts/aws-login.sh login</div>
+                    </li>
+                    <li>Verify credentials:
+                        <div class="code-block">aws sts get-caller-identity --profile swamp-admin</div>
+                    </li>
+                </ol>
+                <p style="margin-top: 1rem; color: #666;"><em>Time: ~3 min | Why: `aws login` exchanges your console session for short-term CLI credentials. No access keys needed.</em></p>
+            </div>
+            
+            <div class="phase active">
+                <h4>Phase 3: Bootstrap Infrastructure (apply Terraform)</h4>
+                <ol>
+                    <li>Plan the infrastructure:
+                        <div class="code-block">scripts/aws-login.sh bootstrap</div>
+                    </li>
+                    <li>Review the plan (should show ~32 resources to add)</li>
+                    <li>Type <code>apply</code> when prompted</li>
+                    <li>Watch for free-plan errors:
+                        <ul style="margin-top: 0.5rem;">
+                            <li>Some paid features may be refused. If so, check <strong>AWS Billing → Free plan</strong> page.</li>
+                            <li>All Swamp-critical resources (IAM roles, Budgets, Logs) should succeed.</li>
+                        </ul>
+                    </li>
+                </ol>
+                <p style="margin-top: 1rem; color: #666;"><em>Time: ~2 min (apply) | What it creates: IAM roles, Budgets with kill-switch, Cost Anomaly Detection, CloudTrail, SNS alerts, SSH config.</em></p>
+            </div>
+            
+            <div class="phase active">
+                <h4>Phase 4: Detach Temporary Admin Access</h4>
+                <ol>
+                    <li>Run finish-bootstrap:
+                        <div class="code-block">scripts/aws-login.sh finish-bootstrap</div>
+                    </li>
+                    <li>Type <code>detach</code> when prompted</li>
+                    <li>Your IAM user now has only the minimum needed policies (read-only audit, rotation with Secrets Manager, etc.)</li>
+                </ol>
+                <p style="margin-top: 1rem; color: #666;"><em>Time: ~30 sec | Why: Least-privilege principle. Admin is temporary (bootstrap only); day-to-day access is narrow.</em></p>
+            </div>
+            
+            <div class="phase active">
+                <h4>Phase 5: Validation Runs (read-only first)</h4>
+                <ol>
+                    <li><strong>Mock mode:</strong> everything already passes (224 tests ✅)
+                        <div class="code-block">SWAMP_MOCK=true swamp workflow run cloud-resource-audit
+SWAMP_MOCK=true swamp workflow run health-check-and-alert
+# cost-guard preflight will block if spend forecast is high</div>
+                    </li>
+                    <li><strong>Real AWS (read-only):</strong> after user approval
+                        <div class="code-block">AWS_PROFILE=swamp-audit-ro SWAMP_MOCK=false swamp workflow run cloud-resource-audit
+# Should list real EC2 instances, Route53 zones, check tags</div>
+                    </li>
+                    <li><strong>Real AWS (rotation):</strong> only after thorough validation + user explicit approval
+                        <div class="code-block">AWS_PROFILE=swamp-rotation SWAMP_MOCK=false swamp workflow run credential-rotation
+# CAUTION: This actually rotates database passwords</div>
+                    </li>
+                </ol>
+                <p style="margin-top: 1rem; color: #666;"><em>Time: ~1 min per workflow | Before rotation: set `sslRootCertPath` to RDS CA bundle if real DBs are used.</em></p>
+            </div>
+        </div>
+
+        <!-- SDLC INTEGRATION -->
+        <div style="margin-top: 3rem;">
+            <h2>🔄 How This Complements Your SDLC</h2>
+            
+            <div class="card">
+                <h3>Development Lifecycle</h3>
+                <table>
+                    <tr>
+                        <th>Phase</th>
+                        <th>Traditional</th>
+                        <th>+ Swamp Scenarios</th>
+                        <th>Benefit</th>
+                    </tr>
+                    <tr>
+                        <td><strong>Plan</strong></td>
+                        <td>Jira tickets, design docs</td>
+                        <td><code>audit</code> → inventory infra drift, suggest tags/cleanup</td>
+                        <td>Start from known state; reduce technical debt</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Develop</strong></td>
+                        <td>Code review, manual QA</td>
+                        <td><code>health</code> → alert on deploys that break endpoints/DB</td>
+                        <td>Catch regressions before on-call pages you</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Deploy</strong></td>
+                        <td>Blue-green, canary, smoke tests</td>
+                        <td><code>health</code> + <code>cost-guard</code> → verify app is up and deploy didn't spike costs</td>
+                        <td>Automated validation; confidence to ship</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Operate</strong></td>
+                        <td>On-call, manual patch management, budget reviews</td>
+                        <td><code>rotation</code> (auto-patch creds) + <code>cost-guard</code> (budget alerts) + daily FinOps report</td>
+                        <td>Reduce on-call toil; prevent bill shock; stay compliant</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Secure</strong></td>
+                        <td>Penetration tests, annual audits</td>
+                        <td><code>audit</code> → find untagged/unused resources; <code>rotation</code> → enforce cred freshness</td>
+                        <td>Continuous compliance; attack surface reduced</td>
+                    </tr>
+                </table>
+                
+                <h4 style="margin-top: 1.5rem;">Workflow triggers (how to wire this into CI/CD)</h4>
+                <ul>
+                    <li><strong>On pull request:</strong> <code>audit</code> + <code>health</code> (mock mode) → check for tag violations or endpoint breaks</li>
+                    <li><strong>On merge to main:</strong> <code>cost-guard preflight</code> + deploy + <code>health correlate</code> + <code>cost-guard meter</code> → gate deploy on budget</li>
+                    <li><strong>Nightly (1 AM UTC):</strong> <code>rotation</code> → auto-patch all database passwords</li>
+                    <li><strong>Daily (6 AM UTC):</strong> <code>cost-guard-daily</code> workflow → FinOps report emailed to leadership</li>
+                    <li><strong>Weekly (Monday 9 AM):</strong> <code>audit</code> → full resource inventory, tag compliance, DNS drift summary</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- SCALING PATH -->
+        <div style="margin-top: 3rem;">
+            <h2>📈 Scaling from Free Account → Full Automation</h2>
+            
+            <div class="scaling-path">
+                <h3>The 4-Phase Journey</h3>
+                
+                <div class="phase active">
+                    <h4>Phase 1: Free Account Standalone (NOW)</h4>
+                    <ul>
+                        <li><strong>Scope:</strong> Single AWS account, one human, Swamp workflows via CLI</li>
+                        <li><strong>Auth:</strong> IAM user + passkey (no access keys, no SSO)</li>
+                        <li><strong>Cost control:</strong> Metered budget (swamp's spend only), $15/month</li>
+                        <li><strong>Trigger:</strong> Manual (`swamp workflow run`) or via GitHub Actions CI</li>
+                        <li><strong>Validations:</strong> Audit → mock. Health → mock. Rotation → mock (or real on approval). Cost-guard → preflight + meter</li>
+                    </ul>
+                    <p style="margin-top: 0.8rem; color: #10b981; font-weight: 600;">✅ Unlocks: Confidence in the 4 behaviors. Test cost controls before moving to real environments.</p>
+                </div>
+                
+                <div class="phase future">
+                    <h4>Phase 2: Shared Member Account</h4>
+                    <ul>
+                        <li><strong>Scope:</strong> A member account in an AWS Organization, shared with other teams</li>
+                        <li><strong>Auth:</strong> SAML federation from identity provider (Okta, Entra, Google Workspace)</li>
+                        <li><strong>Cost control:</strong> Metered budget (swamp-only) + alert-only account-wide budget</li>
+                        <li><strong>Trigger:</strong> GitHub Actions (main branch), scheduled Swamp agent, manual CLI</li>
+                        <li><strong>Validations:</strong> Audit → real (tag compliance for cost allocation). Rotation → real (staging + prod DBs). Cost-guard → prevents swamp from throttling other teams</li>
+                        <li><strong>New workflow:</strong> <code>cost-guard-daily</code> + FinOps report emailed to ops team</li>
+                    </ul>
+                    <p style="margin-top: 0.8rem; color: #f59e0b;">ℹ️ Key change: Account scope changes from `account` to `swamp_tag`; tag-based budgeting isolates swamp's spend.</p>
+                </div>
+                
+                <div class="phase future">
+                    <h4>Phase 3: Multi-Environment Automation</h4>
+                    <ul>
+                        <li><strong>Scope:</strong> Dev, staging, prod accounts (AWS Organization with Control Tower)</li>
+                        <li><strong>Auth:</strong> Per-environment SSO permission sets (least-privilege per account)</li>
+                        <li><strong>Cost control:</strong> Metered budgets per env ($10 dev, $50 staging, $500 prod) + org-level alerts</li>
+                        <li><strong>Trigger:</strong> GitHub Actions, scheduled agents (Swamp, Spacelift, or Terraform Cloud)</li>
+                        <li><strong>Validations:</strong> <code>audit</code> enforces tag/compliance policy. <code>health</code> → multi-region. <code>rotation</code> → dev/staging auto-patch, prod with approval gate. <code>cost-guard</code> → per-env budgets + organization-wide anomaly detection</li>
+                        <li><strong>New features:</strong> Drift detection (comparing infra-as-code to live AWS). Compliance snapshots (CIS benchmarks, PCI-DSS). Cost showback (charge teams by tag).</li>
+                    </ul>
+                    <p style="margin-top: 0.8rem; color: #f59e0b;">ℹ️ Key change: One workflow repo, multiple behavior instances per environment. Blast radius limited by account isolation + least-privilege roles.</p>
+                </div>
+                
+                <div class="phase future">
+                    <h4>Phase 4: Full Platform Automation (year 2+)</h4>
+                    <ul>
+                        <li><strong>Scope:</strong> 10+ accounts, 50+ teams, multi-cloud (AWS + GCP), external integrations (Slack, PagerDuty, Jira)</li>
+                        <li><strong>Auth:</strong> Federated identity with MFA enforcement, temporary credentials only</li>
+                        <li><strong>Cost control:</strong> Hierarchical budgets (org → BU → team → app), automated cost optimization recommendations</li>
+                        <li><strong>Trigger:</strong> Event-driven (SNS for incidents, EventBridge for resource changes, Swamp agents for scheduled tasks)</li>
+                        <li><strong>Validations:</strong> <code>audit</code> → enforce org security baseline. <code>health</code> → SLO-aware escalation. <code>rotation</code> → HSM-backed, cert pinning, audit log. <code>cost-guard</code> → ML anomaly detection + anomaly auto-remediation (e.g., terminate idle resources)</li>
+                        <li><strong>New ecosystem:</strong> Custom behaviors for your stack (Terraform modules, Kubernetes operators, app deployments). Reusable security/compliance libraries. FinOps plugins (Kubecost, Infracost, cloud-cleaner).</li>
+                    </ul>
+                    <p style="margin-top: 0.8rem; color: #f59e0b;">ℹ️ Key change: Swamp becomes the orchestration backbone for all infra changes + cost + security + compliance.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- WHAT MAKES THIS DIFFERENT -->
+        <div style="margin-top: 3rem;">
+            <h2>💡 What Makes This Different</h2>
+            
+            <div class="grid-2">
+                <div class="card">
+                    <h4>Traditional approach</h4>
+                    <ul>
+                        <li>❌ Audit: annual penetration test, manual checklist</li>
+                        <li>❌ Rotation: manual SSH to each server, cron jobs with hardcoded logic</li>
+                        <li>❌ Health: third-party SaaS (Datadog, New Relic), $$$</li>
+                        <li>❌ Cost: post-hoc analysis in Billing console, budget overruns surprise you</li>
+                    </ul>
+                </div>
+                
+                <div class="card">
+                    <h4>Swamp approach</h4>
+                    <ul>
+                        <li>✅ Audit: continuous, runs on demand or nightly, finds real drift</li>
+                        <li>✅ Rotation: fully automated, cryptographically safe, audit trail in CloudTrail</li>
+                        <li>✅ Health: lightweight, alerting is per-team (not all alerts → on-call), low cost</li>
+                        <li>✅ Cost: preflight gate on EVERY workflow, kills runaway spend before it happens</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- QUICK REFERENCE -->
+        <div style="margin-top: 3rem;">
+            <h2>📚 Quick Reference & Files</h2>
+            
+            <table style="font-size: 0.9rem;">
+                <tr>
+                    <th>What you need</th>
+                    <th>File</th>
+                    <th>Purpose</th>
+                </tr>
+                <tr>
+                    <td><strong>Setup</strong></td>
+                    <td><code>infra/terraform.tfvars</code></td>
+                    <td>Fill 2 TODOs: IAM user name + alert email</td>
+                </tr>
+                <tr>
+                    <td><strong>Bootstrap</strong></td>
+                    <td><code>scripts/aws-login.sh</code></td>
+                    <td>Runs login, bootstrap, finish-bootstrap (Phase 2–4)</td>
+                </tr>
+                <tr>
+                    <td><strong>Understand auth</strong></td>
+                    <td><code>docs/aws-auth.md</code></td>
+                    <td>Full AWS auth design (IAM user vs. SAML, why no access keys, trust policies)</td>
+                </tr>
+                <tr>
+                    <td><strong>Cost guard details</strong></td>
+                    <td><code>docs/cost-guard.md</code></td>
+                    <td>Budget sources (metered vs. account), caching, pricing, alert rules</td>
+                </tr>
+                <tr>
+                    <td><strong>Status & remaining work</strong></td>
+                    <td><code>docs/HANDOFF.md</code></td>
+                    <td>Current status (224 tests ✅), what's left before rotation in prod</td>
+                </tr>
+                <tr>
+                    <td><strong>Test locally</strong></td>
+                    <td><code>deno task test</code></td>
+                    <td>Run all 224 tests (audit, rotation, health, cost-guard, shared)</td>
+                </tr>
+                <tr>
+                    <td><strong>Mock-mode workflows</strong></td>
+                    <td><code>SWAMP_MOCK=true swamp workflow run <name></code></td>
+                    <td>Test workflows without hitting AWS (uses fixtures)</td>
+                </tr>
+                <tr>
+                    <td><strong>Real AWS (read-only)</strong></td>
+                    <td><code>AWS_PROFILE=swamp-audit-ro SWAMP_MOCK=false swamp workflow run cloud-resource-audit</code></td>
+                    <td>List real resources; no Cost Explorer calls (metered mode)</td>
+                </tr>
+                <tr>
+                    <td><strong>Credentials</strong></td>
+                    <td>Swamp vault keys</td>
+                    <td><code>HEALTH_DB_PRIMARY_URL</code>, <code>RDS_ADMIN_PASSWORD</code> (mock values for now)</td>
+                </tr>
+                <tr>
+                    <td><strong>Scaling reference</strong></td>
+                    <td><code>docs/aws-auth.md</code> §0b</td>
+                    <td>Settings for an account shared with other teams</td>
+                </tr>
+            </table>
+        </div>
+
+        <!-- FOOTER -->
+        <div class="footer">
+            <h3>What's next?</h3>
+            <ol style="margin-left: 1.5rem;">
+                <li><strong>Phase 1 (this week):</strong> Create IAM user with passkey, fill TODOs, run bootstrap + finish-bootstrap</li>
+                <li><strong>Phase 2 (this week):</strong> Run mock workflows; verify all 4 behaviors work locally</li>
+                <li><strong>Phase 3 (next week):</strong> Real AWS read-only validation (audit + finops report); ensure no Cost Explorer calls</li>
+                <li><strong>Phase 4 (after approval):</strong> Real rotation with approval gate; test rollback scenario</li>
+                <li><strong>Phase 5 (future):</strong> Wire into GitHub Actions for nightly runs; expand to shared account; build custom behaviors</li>
+            </ol>
+            
+            <p style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #e5e7eb;">
+                <strong>Resources:</strong> Swamp CLI docs at <code>swamp help</code> · AWS docs at <code>docs/aws-auth.md</code> · Behavior tests at <code>extensions/behaviors/*/</code> · 224 unit tests available.
+            </p>
+            
+            <p style="margin-top: 1rem; color: #999; font-size: 0.85rem;">
+                Generated for Swamp Club Scenarios · AWS Free Plan Account &lt;ACCOUNT_ID&gt; · Last updated 2026-12-20
+            </p>
+        </div>
+    </div>
+</body>
+</html>

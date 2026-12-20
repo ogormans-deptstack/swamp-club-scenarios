@@ -1,0 +1,97 @@
+# Example ~/.aws/config for the Swamp scenarios account.
+#
+# There is deliberately NO ~/.aws/credentials file and no access keys anywhere.
+# All credentials are short-lived:
+#   - swamp-admin gets 15-minute, auto-refreshed (up to 12h) credentials from
+#     `aws login` (AWS CLI >= 2.32.0), backed by a console sign-in with MFA.
+#   - Each workload profile assumes its swamp-* role for at most 1 hour.
+#
+# Replace 123456789012 with the account ID and pick ONE base profile below
+# (A = SAML-federated role, B = IAM user). See docs/aws-auth.md.
+#
+# Usage:
+#   aws login --profile swamp-admin            # opens the browser, completes MFA
+#   AWS_PROFILE=swamp-audit-ro swamp workflow run audit
+#   aws logout --profile swamp-admin           # when done
+
+# ---------------------------------------------------------------------------
+# Base human profile, option A (recommended): IAM SAML federation from your
+# workforce IdP into role/swamp-human. The IdP sets SourceIdentity, which is
+# carried onto every chained workload-role session.
+# `aws login` fills in login_session for you; shown here for reference.
+# ---------------------------------------------------------------------------
+[profile swamp-admin]
+login_session = arn:aws:iam::123456789012:role/swamp-human
+region = us-east-1
+
+# ---------------------------------------------------------------------------
+# Base human profile, option B (no IdP): one IAM user with a passkey/security
+# key MFA and no access keys. Use this block INSTEAD of option A, and set
+# human_identity_mode = "iam_user" in infra/terraform.tfvars.
+# ---------------------------------------------------------------------------
+# [profile swamp-admin]
+# login_session = arn:aws:iam::123456789012:user/your-iam-user
+# region = us-east-1
+
+# ---------------------------------------------------------------------------
+# Workload profiles: one per Swamp workflow. Role ARNs come from
+# `tofu output workload_role_arns`.
+#
+# role_session_name: required to equal your IAM user name in option B
+# (trust policy checks sts:RoleSessionName == ${aws:username}); harmless in A.
+# ---------------------------------------------------------------------------
+[profile swamp-audit-ro]
+role_arn = arn:aws:iam::123456789012:role/swamp-audit-ro
+source_profile = swamp-admin
+role_session_name = your-iam-user
+duration_seconds = 3600
+region = us-east-1
+
+[profile swamp-rotation]
+role_arn = arn:aws:iam::123456789012:role/swamp-rotation
+source_profile = swamp-admin
+role_session_name = your-iam-user
+duration_seconds = 3600
+region = us-east-1
+
+[profile swamp-health-ro]
+role_arn = arn:aws:iam::123456789012:role/swamp-health-ro
+source_profile = swamp-admin
+role_session_name = your-iam-user
+duration_seconds = 3600
+region = us-east-1
+
+[profile swamp-finops-ro]
+role_arn = arn:aws:iam::123456789012:role/swamp-finops-ro
+source_profile = swamp-admin
+role_session_name = your-iam-user
+duration_seconds = 3600
+# Cost Explorer, Budgets and the FinOps agent are served from us-east-1.
+region = us-east-1
+
+# ---------------------------------------------------------------------------
+# Fallback bridge: if a tool or SDK cannot use a login_session profile as a
+# source_profile, expose the login credentials through credential_process and
+# point source_profile at this profile instead.
+# ---------------------------------------------------------------------------
+# [profile swamp-admin-process]
+# credential_process = aws configure export-credentials --profile swamp-admin --format process
+# region = us-east-1
+
+# ---------------------------------------------------------------------------
+# NOT USABLE in this account: IAM Identity Center sso-session profiles.
+# An Identity Center ACCOUNT instance (the only kind a standalone account can
+# have) does not support permission sets, so it cannot issue AWS account
+# credentials. Kept only for a future move to AWS Organizations + an
+# organization instance.
+# ---------------------------------------------------------------------------
+# [sso-session swamp]
+# sso_start_url = https://d-xxxxxxxxxx.awsapps.com/start
+# sso_region = us-east-1
+# sso_registration_scopes = sso:account:access
+#
+# [profile swamp-admin-sso]
+# sso_session = swamp
+# sso_account_id = 123456789012
+# sso_role_name = SwampAdmin
+# region = us-east-1

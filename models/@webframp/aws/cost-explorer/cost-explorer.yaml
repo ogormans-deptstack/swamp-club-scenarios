@@ -1,0 +1,9 @@
+type: '@webframp/aws/cost-explorer'
+typeVersion: 2026.11.29.1
+id: 58752f90-e5f2-4033-9106-fbda1aa7f4a1
+name: cost-explorer
+version: 1
+tags: {}
+globalArguments:
+  region: us-east-1
+methods: {}

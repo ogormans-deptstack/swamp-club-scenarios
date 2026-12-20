@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/health/correlate'
+typeVersion: 2026.12.20.1
+id: 80f96c93-060f-489a-b858-f8d6dd939928
+name: health-correlate
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

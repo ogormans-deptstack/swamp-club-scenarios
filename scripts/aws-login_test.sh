@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Tests for scripts/aws-login.sh using a stub `aws` on PATH (no AWS access).
+# Run: bash scripts/aws-login_test.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT="$ROOT/scripts/aws-login.sh"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/bin"
+pass=0; fail=0
+
+# Stub aws: behaviour driven by STUB_* env vars.
+cat > "$WORK/bin/aws" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  --version) echo "aws-cli/${STUB_VERSION:-2.33.1} Python/3.12 Darwin/27 source/arm64" ;;
+  login*|logout*|"sso login"*|"sso logout"*) exit 0 ;;
+  *"get-caller-identity"*"Account"*) echo "${STUB_ACCOUNT:-111122223333}" ;;
+  *"get-caller-identity"*"Arn"*)
+    prof="$(sed -nE 's/.*--profile ([^ ]+).*/\1/p' <<<"$*")"
+    if [[ "$prof" == swamp-admin || "$prof" == corp-sso ]]; then echo "${STUB_ARN:-arn:aws:iam::111122223333:user/alice}"
+    else echo "arn:aws:sts::111122223333:assumed-role/${prof}/alice"; fi ;;
+  *"list-access-keys"*) echo "${STUB_KEYS:-0}" ;;
+  *) echo "unexpected aws call: $*" >&2; exit 9 ;;
+esac
+EOF
+chmod +x "$WORK/bin/aws"
+
+run() { PATH="$WORK/bin:$PATH" AWS_CONFIG_FILE="$WORK/config" AWS_SHARED_CREDENTIALS_FILE="$WORK/creds" \
+  env -u AWS_ACCESS_KEY_ID bash "$SCRIPT" "$@" 2>&1; }
+env_run() { local kv="$1"; export "${kv?}"; run login; local c=$?; unset "${kv%%=*}"; return $c; }
+check() { # check "<name>" <expected-exit> "<substring>" -- cmd...
+  local name="$1" want="$2" needle="$3"; shift 4
+  local out code; out="$("$@")"; code=$?
+  if [[ $code -eq $want && "$out" == *"$needle"* ]]; then pass=$((pass+1)); printf 'ok   %s\n' "$name"
+  else fail=$((fail+1)); printf 'FAIL %s (exit %s, want %s)\n%s\n' "$name" "$code" "$want" "$out"; fi
+}
+
+printf '[default]\nregion = eu-west-1\n' > "$WORK/config"
+check "configure rejects bad account" 1 "12 digits" -- run configure --account-id 12 --mode saml
+check "iam_user needs --user" 1 "--user" -- run configure --account-id 111122223333 --mode iam_user
+check "configure writes block" 0 "wrote swamp profiles" -- run configure --account-id 111122223333 --mode iam_user --user alice
+check "keeps existing profiles" 0 "region = eu-west-1" -- cat "$WORK/config"
+check "role_session_name pinned" 0 "role_session_name = alice" -- cat "$WORK/config"
+run configure --account-id 111122223333 --mode iam_user --user alice >/dev/null
+check "configure is idempotent" 0 "1" -- bash -c "grep -c 'BEGIN\|>>> swamp-club' '$WORK/config'"
+check "config is private" 0 "600" -- bash -c "stat -f %Lp '$WORK/config' 2>/dev/null || stat -c %a '$WORK/config'"
+
+check "login happy path" 0 "has no access keys" -- run login
+check "old CLI refused" 1 "too old" -- env_run STUB_VERSION=2.31.9
+check "wrong account refused" 1 "expected 111122223333" -- env_run STUB_ACCOUNT=999988887777
+check "root refused" 1 "ROOT" -- env_run STUB_ARN=arn:aws:iam::111122223333:root
+check "access keys refused" 1 "access key(s)" -- env_run STUB_KEYS=1
+printf '[default]\naws_access_key_id = AKIAEXAMPLEEXAMPLE00\n' > "$WORK/creds"
+check "static keys warned" 0 "static access keys" -- run login
+rm -f "$WORK/creds"
+check "env key refused" 1 "AWS_ACCESS_KEY_ID" -- bash -c "PATH='$WORK/bin:$PATH' AWS_CONFIG_FILE='$WORK/config' AWS_ACCESS_KEY_ID=x bash '$SCRIPT' login 2>&1"
+check "verify all roles" 0 "ok    swamp-finops-ro" -- run verify
+if [[ ! -f "$ROOT/infra/terraform.tfvars" ]]; then
+  check "bootstrap needs tfvars" 1 "terraform.tfvars" -- run bootstrap
+fi
+
+# --- sso mode (fresh config with an existing Identity Center profile)
+printf '[profile corp-sso]\nsso_session = corp\nsso_account_id = 111122223333\nsso_role_name = AWSAdministratorAccess\n' > "$WORK/config"
+check "sso needs existing profile" 1 "not found" -- run configure --account-id 111122223333 --mode sso --sso-profile nope
+check "sso configure" 0 "human_identity_mode = \"sso\"" -- run configure --account-id 111122223333 --mode sso --sso-profile corp-sso
+check "sso: no swamp-admin profile" 1 "" -- grep -q '^\[profile swamp-admin\]' "$WORK/config"
+check "sso: workloads chain from sso profile" 0 "source_profile = corp-sso" -- cat "$WORK/config"
+SSO_ARN=arn:aws:sts::111122223333:assumed-role/AWSReservedSSO_AWSAdministratorAccess_abc/alice@example.com
+check "sso login happy path" 0 "signed in as $SSO_ARN" -- env_run STUB_ARN=$SSO_ARN
+check "sso rejects non-SSO session" 1 "not an IAM Identity Center session" -- run login
+export STUB_ARN=$SSO_ARN
+check "sso finish-bootstrap is guidance only" 0 "nothing to detach" -- run finish-bootstrap
+unset STUB_ARN
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[[ $fail -eq 0 ]]

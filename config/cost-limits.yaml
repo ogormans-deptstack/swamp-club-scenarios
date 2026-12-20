@@ -1,0 +1,108 @@
+# Cost limits for the cost-guard behavior (@swamp-club-scenarios/cost-guard/cost-guard).
+# Validated with zod at load time (extensions/behaviors/cost-guard/config.ts);
+# an invalid file fails the preflight step, which fails the calling workflow closed.
+# Prices are USD list prices for us-east-1, checked 2026-12-20 — see docs/cost-guard.md.
+version: 1
+
+budget:
+  # What the budget is compared with (docs/cost-guard.md "Budget sources"):
+  #   metered — swamp's OWN spend: run costs recorded by the `meter` step across
+  #             every workflow below, this UTC month. No Cost Explorer/Budgets calls.
+  #   account — account-wide Cost Explorer month-to-date + forecast (dedicated accounts only).
+  # In an account shared with other teams, account-wide totals would
+  # throttle/block swamp for other people's spend: use metered.
+  source: metered
+  # Swamp's own monthly budget (metered mode always uses this value; AWS Budgets
+  # is only read in account mode).
+  monthlyUsd: 15 # free-plan account: $100 credits / ~6 months
+  # AWS Budgets budget name read with DescribeBudget in account mode (needs accountId).
+  name: monthly-total
+  # Block every non-essential workflow once month-to-date spend reaches this (95%).
+  hardCapMtdUsd: 14.25
+  # Throttle when forecast >= 80% of budget, block when >= 100%.
+  throttleForecastPct: 80
+  blockForecastPct: 100
+
+cache:
+  # Cost Explorer charges $0.01 per request; reuse the last snapshot for this long.
+  ttlMinutes: 60
+
+# closed: no cost data and no fresh cache => block (essential workflows: throttle).
+# open:   no cost data and no fresh cache => allow, with a reason recorded.
+failMode: closed
+
+meter:
+  baselineRuns: 10       # rolling average over the last N metered runs
+  minBaselineRuns: 3     # no spike alerts until this many runs exist
+  spikeMultiplier: 2     # alert when run cost > 2x rolling average
+  minAlertUsd: 0.01      # ignore spikes below one cent
+  historyLimit: 200      # run records kept per workflow
+
+report:
+  anomalyLookbackHours: 24
+  highImpactUsd: 100
+  mediumImpactUsd: 10
+  topN: 10
+
+pricing:
+  # Per API call. Exact "service:Operation" wins over "service:*".
+  perCallUsd:
+    "ce:*": 0.01                         # Cost Explorer API, $0.01 per request
+    "budgets:*": 0                       # Budgets API reads are not billed
+    "cost-optimization-hub:*": 0         # Cost Optimization Hub, no charge
+    "compute-optimizer:*": 0             # Compute Optimizer basic recommendations, no charge
+    "finops-agent:*": 0                  # Ops Agent for FinOps preview, standalone use not charged
+    "secretsmanager:*": 0.000005         # $0.05 per 10,000 API calls
+    "kms:*": 0.000003                    # $0.03 per 10,000 requests
+    "ssm:*": 0                           # Parameter Store standard throughput
+    "cloudwatch:GetMetricData": 0.00001  # $0.01 per 1,000 metrics requested
+    "logs:StartQuery": 0                 # Logs Insights is billed by bytes scanned (below)
+    "logs:GetQueryResults": 0
+    "ec2:*": 0                           # Describe* calls are not billed
+    "route53:*": 0                       # Route 53 management API calls are not billed
+    "rds:*": 0
+    "tag:*": 0
+    "sts:*": 0
+  # CloudWatch Logs Insights, $0.005 per GB of data scanned.
+  perGbScannedUsd: 0.005
+
+# Behaviors that make billable calls but write no `usage` object. The meter
+# charges these calls once per new data version the behavior writes.
+externalUsage:
+  cost-explorer:                       # @webframp/aws/cost-explorer get_top_cost_drivers
+    "ce:GetCostAndUsage": 1
+
+# Limits for workflows not listed below.
+defaults:
+  essential: false
+  maxRunsPerHour: 6
+  behaviors: []
+
+workflows:
+  health-check-and-alert:
+    essential: false
+    maxRunsPerHour: 12
+    softRunsPerHour: 10
+    maxLogsBytesPerDay: 1073741824     # 1 GiB of Logs Insights scans per UTC day
+    behaviors: [health-http, health-db, health-logs, health-correlate, health-route]
+  cloud-resource-audit:
+    essential: false
+    maxRunsPerHour: 4
+    softRunsPerHour: 3
+    behaviors: [audit-ec2, audit-dns, audit-tags, audit-compare, audit-report]
+  credential-rotation:
+    # Essential: budget pressure and missing cost data throttle it instead of blocking it.
+    essential: true
+    maxRunsPerHour: 2
+    behaviors:
+      - rotation-secret
+      - rotation-db
+      - rotation-config
+      - rotation-test
+      - rotation-rollback
+      - rotation-notify
+  cost-guard-daily:
+    essential: false
+    maxRunsPerDay: 2
+    # cost-guard's own preflight usage is always included automatically.
+    behaviors: [cost-explorer, finops-report]

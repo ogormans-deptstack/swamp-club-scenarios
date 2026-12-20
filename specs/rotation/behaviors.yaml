@@ -1,0 +1,104 @@
+---
+behaviors:
+  - id: generate-secret
+    name: Generate Secret
+    description: Generate a new secret and compute its hash
+    inputs:
+      - name: secretName
+        type: string
+        required: true
+        description: Name/identifier of the secret
+      - name: length
+        type: integer
+        required: true
+        description: Length of the generated secret in characters
+        default: 32
+    outputs:
+      - name: secretId
+        type: string
+        description: Unique identifier for the generated secret
+      - name: hash
+        type: string
+        description: SHA-256 hash of the generated secret
+
+  - id: rotate-db-password
+    name: Rotate Database Password
+    description: Update the database password with new credentials
+    inputs:
+      - name: dbName
+        type: string
+        required: true
+        description: Name of the database to update
+      - name: oldHash
+        type: string
+        required: true
+        description: Hash of the old password for verification
+      - name: newHash
+        type: string
+        required: true
+        description: Hash of the new password to apply
+    outputs:
+      - name: success
+        type: boolean
+        description: Whether the password rotation succeeded
+      - name: timestamp
+        type: string
+        description: ISO 8601 timestamp of when rotation occurred
+
+  - id: update-app-config
+    name: Update Application Configuration
+    description: Update application config with new secret reference
+    inputs:
+      - name: appName
+        type: string
+        required: true
+        description: Name of the application to configure
+      - name: secretRef
+        type: string
+        required: true
+        description: Reference identifier for the new secret
+    outputs:
+      - name: success
+        type: boolean
+        description: Whether the config update succeeded
+
+  - id: test-connection
+    name: Test Database Connection
+    description: Verify connectivity using new credentials
+    inputs:
+      - name: appName
+        type: string
+        required: true
+        description: Name of the application to test
+      - name: dbName
+        type: string
+        required: true
+        description: Name of the database to connect to
+    outputs:
+      - name: success
+        type: boolean
+        description: Whether the connection test succeeded
+      - name: latency
+        type: number
+        description: Connection latency in milliseconds
+
+  - id: notify-slack
+    name: Notify Slack
+    description: Send notification to Slack channel
+    inputs:
+      - name: status
+        type: string
+        required: true
+        description: Status of the operation (success, failure, etc)
+        enum: [success, failure, warning, info]
+      - name: message
+        type: string
+        required: true
+        description: Message to send to Slack
+    outputs:
+      - name: success
+        type: boolean
+        description: Whether the notification was sent
+      - name: timestamp
+        type: string
+        description: ISO 8601 timestamp of when notification was sent

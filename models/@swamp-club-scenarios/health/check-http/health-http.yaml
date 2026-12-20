@@ -1,0 +1,16 @@
+type: '@swamp-club-scenarios/health/check-http'
+typeVersion: 2026.12.20.1
+id: 63b98fc1-3ab7-4f00-bfde-a65a48a85a67
+name: health-http
+version: 1
+tags: {}
+globalArguments:
+  # Placeholder endpoints; replace before running with SWAMP_MOCK=false.
+  services:
+    - service_name: api-gateway
+      url: https://api.example.com/health
+    - service_name: auth-service
+      url: https://auth.example.com/health
+    - service_name: data-service
+      url: https://data.example.com/health
+methods: {}

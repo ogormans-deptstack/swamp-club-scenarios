@@ -1,0 +1,13 @@
+type: '@swamp-club-scenarios/rotation/update-app-config'
+typeVersion: 2026.12.20.1
+id: 70cdfa5d-72c3-4822-abc8-57c31131dbdf
+name: rotation-config
+version: 1
+tags: {}
+globalArguments:
+  # Staging placeholders; real values go here before running with SWAMP_MOCK=false.
+  secretId: swamp/staging/app-db
+  environment: staging
+  dbUser: app_user
+  region: us-east-1
+methods: {}

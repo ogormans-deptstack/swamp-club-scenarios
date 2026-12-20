@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/audit/list-dns-records'
+typeVersion: 2026.12.20.1
+id: 3772653f-b0c3-47c7-ad59-0c87efb195ee
+name: audit-dns
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

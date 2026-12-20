@@ -1,0 +1,529 @@
+{
+  "version": "1.0",
+  "description": "Correlation decision matrix for health check findings",
+  "decisionTree": {
+    "rules": [
+      {
+        "id": "critical-database-outage",
+        "severity": "CRITICAL",
+        "description": "Database unreachable and API services down",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "db.status",
+                "operator": "eq",
+                "value": "UNREACHABLE",
+                "count": "any"
+              },
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "DOWN",
+                "threshold": "30%"
+              },
+              {
+                "field": "logs.criticalPatterns",
+                "operator": "includes",
+                "value": ["connection refused", "database error"],
+                "threshold": "any"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Database connectivity issue affecting service availability",
+        "affectedAreas": ["database", "api"],
+        "recommendations": [
+          "Check database server status and network connectivity",
+          "Review database error logs for connection errors",
+          "Verify firewall rules and security groups",
+          "Restart database server if safe to do so"
+        ],
+        "escalation": {
+          "alertChannels": ["slack", "pagerduty", "ticket"],
+          "urgency": "high",
+          "escalationTime": 0
+        }
+      },
+      {
+        "id": "critical-widespread-outage",
+        "severity": "CRITICAL",
+        "description": "Wide-spread service failure (30%+ services down)",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "DOWN",
+                "threshold": "30%"
+              },
+              {
+                "field": "logs.errorCount",
+                "operator": "gte",
+                "value": "baseline * 2",
+                "threshold": "30%"
+              },
+              {
+                "field": "logs.trend",
+                "operator": "eq",
+                "value": "increasing",
+                "threshold": "30%"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Wide-spread service failure detected across fleet",
+        "affectedAreas": ["api", "logs"],
+        "recommendations": [
+          "Check infrastructure status (network, DNS, load balancers)",
+          "Review recent deployments for rollback candidates",
+          "Check resource utilization (CPU, memory, disk)",
+          "Activate incident response team"
+        ],
+        "escalation": {
+          "alertChannels": ["slack", "pagerduty", "ticket"],
+          "urgency": "high",
+          "escalationTime": 0
+        }
+      },
+      {
+        "id": "high-db-performance",
+        "severity": "HIGH",
+        "description": "Database performance degradation with API latency",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "db.status",
+                "operator": "eq",
+                "value": "SLOW",
+                "threshold": "any"
+              },
+              {
+                "field": "db.replicationLag",
+                "operator": "gte",
+                "value": 30,
+                "threshold": "any"
+              },
+              {
+                "field": "http.latency",
+                "operator": "gte",
+                "value": 2000,
+                "threshold": "50%"
+              },
+              {
+                "field": "logs.criticalPatterns",
+                "operator": "includes",
+                "value": ["timeout", "slow query"],
+                "threshold": "any"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Database performance degradation impacting API response times",
+        "affectedAreas": ["database", "api"],
+        "recommendations": [
+          "Analyze slow query logs on database",
+          "Check for long-running transactions",
+          "Review database resource utilization",
+          "Consider increasing database connection pool size",
+          "Contact DBA for optimization"
+        ],
+        "escalation": {
+          "alertChannels": ["slack", "pagerduty"],
+          "urgency": "high",
+          "escalationTime": 300000
+        }
+      },
+      {
+        "id": "high-multiple-services-down",
+        "severity": "HIGH",
+        "description": "Multiple critical services unavailable",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "DOWN",
+                "threshold": "15%"
+              },
+              {
+                "field": "http.downServices",
+                "operator": "includes",
+                "value": ["api-service", "auth-service", "payment-service"],
+                "threshold": "2+"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Multiple critical services are unavailable, potentially affecting business functionality",
+        "affectedAreas": ["api"],
+        "recommendations": [
+          "Review recent deployments to critical services",
+          "Check service logs for crash reports or errors",
+          "Verify infrastructure dependencies (load balancers, DNS)",
+          "Check service dependencies and cascading failures"
+        ],
+        "escalation": {
+          "alertChannels": ["slack", "pagerduty"],
+          "urgency": "high",
+          "escalationTime": 600000
+        }
+      },
+      {
+        "id": "medium-single-service-down",
+        "severity": "MEDIUM",
+        "description": "Single service unavailable with normal error rate",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "DOWN",
+                "threshold": "1"
+              },
+              {
+                "field": "logs.errorCount",
+                "operator": "lt",
+                "value": "baseline * 1.5",
+                "threshold": "any"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Single service temporarily unavailable",
+        "affectedAreas": ["api"],
+        "recommendations": [
+          "Check service health endpoint",
+          "Review service logs for errors",
+          "Verify service dependencies",
+          "Consider automatic restart if transient"
+        ],
+        "escalation": {
+          "alertChannels": ["slack"],
+          "urgency": "normal",
+          "escalationTime": null
+        }
+      },
+      {
+        "id": "medium-elevated-latency",
+        "severity": "MEDIUM",
+        "description": "Elevated latency detected on multiple services",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "http.latency",
+                "operator": "gte",
+                "value": 1000,
+                "threshold": "50%"
+              },
+              {
+                "field": "http.latency",
+                "operator": "lt",
+                "value": 2000,
+                "threshold": "any"
+              },
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "UP",
+                "threshold": "all"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Elevated latency detected across services, services still responding",
+        "affectedAreas": ["api"],
+        "recommendations": [
+          "Review application and infrastructure metrics",
+          "Check for resource contention",
+          "Analyze query performance",
+          "Review recent code deployments"
+        ],
+        "escalation": {
+          "alertChannels": ["slack"],
+          "urgency": "normal",
+          "escalationTime": null
+        }
+      },
+      {
+        "id": "low-replication-lag",
+        "severity": "LOW",
+        "description": "Minor database replication lag detected",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "db.status",
+                "operator": "eq",
+                "value": "SLOW",
+                "threshold": "any"
+              },
+              {
+                "field": "db.replicationLag",
+                "operator": "gte",
+                "value": 10,
+                "threshold": "any"
+              },
+              {
+                "field": "db.replicationLag",
+                "operator": "lt",
+                "value": 30,
+                "threshold": "any"
+              },
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "UP",
+                "threshold": "all"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Minor database sync delay, not impacting application",
+        "affectedAreas": ["database"],
+        "recommendations": [
+          "Monitor replication lag trend",
+          "Check database network bandwidth",
+          "Review replica workload"
+        ],
+        "escalation": {
+          "alertChannels": [],
+          "urgency": "low",
+          "escalationTime": null
+        }
+      },
+      {
+        "id": "low-operational-warnings",
+        "severity": "LOW",
+        "description": "Minor operational warnings in logs",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "logs.warningCount",
+                "operator": "gt",
+                "value": 0,
+                "threshold": "any"
+              },
+              {
+                "field": "logs.errorCount",
+                "operator": "eq",
+                "value": 0,
+                "threshold": "all"
+              },
+              {
+                "field": "logs.criticalPatterns",
+                "operator": "length",
+                "value": 0,
+                "threshold": "all"
+              },
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "UP",
+                "threshold": "all"
+              }
+            ]
+          }
+        ],
+        "rootCause": "Minor operational warnings, no impact on availability",
+        "affectedAreas": ["logs"],
+        "recommendations": [
+          "Review warning details for patterns",
+          "No action required unless recurring"
+        ],
+        "escalation": {
+          "alertChannels": [],
+          "urgency": "low",
+          "escalationTime": null
+        }
+      },
+      {
+        "id": "ok-all-healthy",
+        "severity": "OK",
+        "description": "All checks passed, system healthy",
+        "conditions": [
+          {
+            "type": "AND",
+            "rules": [
+              {
+                "field": "http.status",
+                "operator": "eq",
+                "value": "UP",
+                "threshold": "all"
+              },
+              {
+                "field": "db.status",
+                "operator": "in",
+                "value": ["HEALTHY", "SLOW"],
+                "threshold": "all"
+              },
+              {
+                "field": "db.replicationLag",
+                "operator": "lt",
+                "value": 10,
+                "threshold": "all"
+              },
+              {
+                "field": "logs.errorCount",
+                "operator": "eq",
+                "value": 0,
+                "threshold": "all"
+              },
+              {
+                "field": "logs.criticalPatterns",
+                "operator": "length",
+                "value": 0,
+                "threshold": "all"
+              }
+            ]
+          }
+        ],
+        "rootCause": "All systems healthy",
+        "affectedAreas": [],
+        "recommendations": [],
+        "escalation": {
+          "alertChannels": [],
+          "urgency": null,
+          "escalationTime": null
+        }
+      }
+    ]
+  },
+  "thresholds": {
+    "httpLatency": {
+      "elevated": 1000,
+      "critical": 2000,
+      "timeout": 5000
+    },
+    "dbReplicationLag": {
+      "healthy": 5,
+      "slow": 30,
+      "critical": 60
+    },
+    "dbConnectionTime": {
+      "healthy": 100,
+      "slow": 500,
+      "timeout": 5000
+    },
+    "errorRate": {
+      "normal": 0,
+      "elevated": "baseline * 1.5",
+      "high": "baseline * 2.0",
+      "critical": "baseline * 5.0"
+    },
+    "servicesDownThreshold": {
+      "medium": "15%",
+      "high": "30%",
+      "critical": "50%"
+    }
+  },
+  "confidenceFactors": {
+    "singleSourceConfirmation": 0.5,
+    "doubleSourceConfirmation": 0.8,
+    "tripleSourceConfirmation": 1.0,
+    "patterns": {
+      "http_timeout": 0.6,
+      "db_lag": 0.7,
+      "error_spike": 0.9,
+      "critical_pattern": 0.95
+    }
+  },
+  "deduplication": {
+    "windowMs": 900000,
+    "rules": [
+      {
+        "type": "service-based",
+        "key": "{serviceName}:{checkType}:{severity}",
+        "description": "Suppress duplicate alerts for same service and check within window"
+      },
+      {
+        "type": "pattern-based",
+        "key": "{rootCausePattern}:{affectedArea}",
+        "description": "Group related issues under same root cause"
+      }
+    ]
+  },
+  "escalation": {
+    "policies": [
+      {
+        "severity": "CRITICAL",
+        "initialDelay": 0,
+        "escalationSteps": [
+          {
+            "step": 1,
+            "delay": 0,
+            "action": "notify",
+            "channels": ["slack", "pagerduty", "ticket"]
+          },
+          {
+            "step": 2,
+            "delay": 300000,
+            "action": "escalate",
+            "channels": ["pagerduty_escalation_level_2"]
+          },
+          {
+            "step": 3,
+            "delay": 900000,
+            "action": "escalate",
+            "channels": ["pagerduty_escalation_level_3"]
+          }
+        ]
+      },
+      {
+        "severity": "HIGH",
+        "initialDelay": 0,
+        "escalationSteps": [
+          {
+            "step": 1,
+            "delay": 0,
+            "action": "notify",
+            "channels": ["slack", "pagerduty"]
+          },
+          {
+            "step": 2,
+            "delay": 600000,
+            "action": "escalate",
+            "channels": ["pagerduty_escalation_level_2"]
+          }
+        ]
+      },
+      {
+        "severity": "MEDIUM",
+        "initialDelay": 0,
+        "escalationSteps": [
+          {
+            "step": 1,
+            "delay": 0,
+            "action": "notify",
+            "channels": ["slack"]
+          }
+        ]
+      },
+      {
+        "severity": "LOW",
+        "initialDelay": 0,
+        "escalationSteps": []
+      }
+    ]
+  },
+  "metadata": {
+    "version": "1.0",
+    "lastUpdated": "2026-12-19",
+    "author": "Swamp Club Demo",
+    "status": "stable"
+  }
+}

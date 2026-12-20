@@ -1,0 +1,20 @@
+type: '@swamp-club-scenarios/rotation/test-connection'
+typeVersion: 2026.12.20.1
+id: 1ecb5a84-0a1c-4ee5-80ff-abff0cd42afe
+name: rotation-test
+version: 1
+tags: {}
+globalArguments:
+  # Staging placeholders; real values go here before running with SWAMP_MOCK=false.
+  secretId: swamp/staging/app-db
+  environment: staging
+  dbUser: app_user
+  region: us-east-1
+  dbHost: app-db.staging.internal
+  dbName: app
+  dbPort: 5432
+  sslMode: verify-full
+  # Before SWAMP_MOCK=false: download https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem and set
+  # sslRootCertPath: /absolute/path/global-bundle.pem
+  attempts: 3
+methods: {}

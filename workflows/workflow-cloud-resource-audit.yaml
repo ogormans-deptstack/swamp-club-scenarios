@@ -1,0 +1,156 @@
+id: f60837f9-dfdf-4e5c-a08b-1222de120d56
+name: cloud-resource-audit
+description: >-
+  Read-only audit of EC2 instances and Route53 records: inventory both in
+  parallel, check required tags, find dangling DNS and instances without DNS,
+  then compile a summary with recommendations. Gated by the cost-guard
+  preflight; mock data unless SWAMP_MOCK=false.
+version: 1
+tags:
+  scenario: audit
+inputs:
+  properties:
+    regions:
+      type: array
+      items:
+        type: string
+      default: ["us-east-1", "us-west-2", "eu-west-1"]
+      description: AWS regions to inventory for EC2 instances
+trigger:
+  # Weekday mornings. Read-only; cost-guard limit is 4 runs/h.
+  schedule: "0 6 * * 1-5"
+  timezone: Europe/London
+jobs:
+  # Fail-fast: every job below depends on its predecessors with
+  # `condition: succeeded`, so a failed step skips everything downstream.
+  - name: cost-guard
+    description: Budget preflight; decides allow, throttle or block for this run
+    steps:
+      - name: preflight
+        description: Ask cost-guard whether this workflow may run now
+        task:
+          type: behavior
+          behavior: cost-guard
+          methodName: preflight
+          inputs:
+            workflow: cloud-resource-audit
+
+      - name: not-blocked
+        description: Fail the run visibly when cost-guard says block
+        dependsOn:
+          - step: preflight
+            condition:
+              type: succeeded
+        task:
+          type: assert
+          expr: >-
+            data.latest("cost-guard", "decision-cloud-resource-audit").attributes.decision != "block"
+          message: cost-guard blocked cloud-resource-audit; see data.latest("cost-guard", "decision-cloud-resource-audit").attributes.reasons
+
+  - name: fetch-ec2
+    description: Inventory EC2 instances across the requested regions
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+    steps:
+      - name: list-ec2-instances
+        description: DescribeInstances in every region (one fan-out method)
+        # A truthy guard skips: skip when cost-guard blocked the run.
+        guard: ${{ data.latest("cost-guard", "decision-cloud-resource-audit").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: audit-ec2
+          methodName: list
+          inputs:
+            regions: ${{ inputs.regions }}
+
+  - name: fetch-dns
+    description: Inventory Route53 hosted zones and record sets
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+    steps:
+      - name: list-dns-records
+        description: ListHostedZones + ListResourceRecordSets for every zone
+        guard: ${{ data.latest("cost-guard", "decision-cloud-resource-audit").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: audit-dns
+          methodName: list
+
+  - name: validate-tags
+    description: Check instances for the required tags
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+      - job: fetch-ec2
+        condition:
+          type: succeeded
+    steps:
+      - name: validate-tags
+        description: Reads audit-ec2 data and records instances missing tags
+        guard: ${{ data.latest("cost-guard", "decision-cloud-resource-audit").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: audit-tags
+          methodName: validate
+
+  - name: compare-dns
+    description: Cross-reference instances with DNS records
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+      - job: fetch-ec2
+        condition:
+          type: succeeded
+      - job: fetch-dns
+        condition:
+          type: succeeded
+    steps:
+      - name: compare-dns
+        description: Joins audit-ec2 and audit-dns data in code (readModelData)
+        guard: ${{ data.latest("cost-guard", "decision-cloud-resource-audit").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: audit-compare
+          methodName: compare
+
+  - name: report
+    description: Compile the audit summary
+    dependsOn:
+      - job: cost-guard
+        condition:
+          type: succeeded
+      - job: validate-tags
+        condition:
+          type: succeeded
+      - job: compare-dns
+        condition:
+          type: succeeded
+    steps:
+      - name: generate-report
+        description: Totals, missing tags, orphans, findings and recommendations
+        guard: ${{ data.latest("cost-guard", "decision-cloud-resource-audit").attributes.decision == "block" }}
+        task:
+          type: behavior
+          behavior: audit-report
+          methodName: generate
+  - name: meter
+    description: Price this run from usage data and alert on spikes; runs even after failures so partial spend is counted
+    dependsOn:
+      - job: report
+        condition:
+          type: always
+    steps:
+      - name: meter
+        description: Meter cloud-resource-audit API spend
+        task:
+          type: behavior
+          behavior: cost-guard
+          methodName: meter
+          inputs:
+            workflow: cloud-resource-audit

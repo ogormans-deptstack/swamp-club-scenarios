@@ -1,0 +1,573 @@
+# Swamp Workflow Definition - Cloud Resource Audit
+# Version: 1.0
+# This file defines the DAG orchestration for the audit scenario
+
+apiVersion: swamp.sh/v1
+kind: Workflow
+metadata:
+  name: cloud-resource-audit
+  namespace: audit
+  description: End-to-end cloud resource audit combining inventory, correlation, compliance validation, and reporting
+  labels:
+    scenario: "swamp-club-demo-scenario-1"
+    domain: infrastructure
+    tier: production
+
+spec:
+  # Input parameters for the entire workflow
+  inputs:
+    # AWS Configuration
+    awsRegions:
+      type: array
+      items:
+        type: string
+      description: AWS regions to audit (e.g., us-east-1, us-west-2)
+      default: ["us-east-1"]
+      required: true
+    
+    hostedZoneIds:
+      type: array
+      items:
+        type: string
+      description: Route53 hosted zone IDs to audit
+      required: true
+    
+    # Audit Configuration
+    complianceRuleSet:
+      type: string
+      enum: [default, strict, production, development]
+      default: default
+      description: Named set of audit rules to apply
+    
+    matchStrategy:
+      type: string
+      enum: [ip, hostname, hybrid]
+      default: hybrid
+      description: Strategy for correlating EC2 instances with DNS records
+    
+    reportFormat:
+      type: string
+      enum: [json, csv, html, markdown]
+      default: json
+      description: Output report format
+    
+    # Storage Configuration
+    persistReport:
+      type: boolean
+      default: true
+      description: Whether to persist report to external storage
+    
+    reportDestination:
+      type: string
+      enum: [stdout, file, s3, dynamodb, cmdb]
+      default: s3
+      description: Where to store the audit report
+    
+    reportPath:
+      type: string
+      nullable: true
+      description: Path/URI for report storage (e.g., s3://bucket/audits/)
+    
+    # Execution Options
+    maxRetries:
+      type: integer
+      default: 3
+      description: Maximum retry attempts for transient failures
+    
+    logLevel:
+      type: string
+      enum: [DEBUG, INFO, WARN, ERROR]
+      default: INFO
+
+  # Workflow outputs
+  outputs:
+    report:
+      type: object
+      description: Generated audit report
+    
+    executionSummary:
+      type: object
+      description: Workflow execution summary
+      properties:
+        workflowId:
+          type: string
+        
+        status:
+          type: string
+          enum: [SUCCESS, PARTIAL_SUCCESS, FAILED]
+        
+        startTime:
+          type: string
+          format: date-time
+        
+        endTime:
+          type: string
+          format: date-time
+        
+        totalDurationMs:
+          type: integer
+        
+        stepsCompleted:
+          type: integer
+        
+        stepsFailed:
+          type: integer
+        
+        stepTimings:
+          type: object
+          additionalProperties:
+            type: integer
+            description: Duration in milliseconds per step
+
+  # DAG Task Definitions
+  tasks:
+    
+    # ===========================================================================
+    # STAGE 1: PARALLEL DATA COLLECTION
+    # ===========================================================================
+    
+    - name: fetch-ec2-instances-task
+      taskType: behavior
+      behaviorRef:
+        name: fetch-ec2-instances
+        namespace: audit
+      
+      description: Query EC2 for running instances across specified regions
+      
+      inputs:
+        awsRegions: "{{ workflow.inputs.awsRegions }}"
+        filters:
+          instanceState: ["running"]
+        maxRetries: "{{ workflow.inputs.maxRetries }}"
+      
+      outputs:
+        - name: ec2-instances
+          from: instances
+        - name: ec2-metadata
+          from: metadata
+      
+      retryPolicy:
+        maxAttempts: "{{ workflow.inputs.maxRetries }}"
+        backoffType: exponential
+        initialDelayMs: 2000
+      
+      onError:
+        strategy: continue
+        fallbackValue:
+          instances: []
+          metadata:
+            regionsQueried: []
+            regionsUnavailable: "{{ error.details }}"
+            totalCount: 0
+      
+      timeout: "35s"
+      
+      # Parallelization: One concurrent task per region, max 3 parallel
+      parallelism:
+        type: region-fan-out
+        maxConcurrency: 3
+        iterateOver: "{{ workflow.inputs.awsRegions }}"
+
+    - name: fetch-dns-records-task
+      taskType: behavior
+      behaviorRef:
+        name: fetch-dns-records
+        namespace: audit
+      
+      description: Query Route53 for DNS records in specified zones
+      
+      inputs:
+        hostedZoneIds: "{{ workflow.inputs.hostedZoneIds }}"
+        recordTypes: ["A", "AAAA"]
+      
+      outputs:
+        - name: dns-records
+          from: records
+        - name: dns-metadata
+          from: metadata
+      
+      retryPolicy:
+        maxAttempts: "{{ workflow.inputs.maxRetries }}"
+        backoffType: exponential
+        initialDelayMs: 1000
+      
+      onError:
+        strategy: continue
+        fallbackValue:
+          records: []
+          metadata:
+            zonesQueried: []
+            zonesUnavailable: "{{ error.details }}"
+            totalRecords: 0
+      
+      timeout: "20s"
+      
+      # Parallelization: One concurrent task per zone, max 2 parallel
+      parallelism:
+        type: zone-fan-out
+        maxConcurrency: 2
+        iterateOver: "{{ workflow.inputs.hostedZoneIds }}"
+
+    # ===========================================================================
+    # STAGE 2: DATA CORRELATION
+    # ===========================================================================
+    
+    - name: correlate-resources-task
+      taskType: behavior
+      behaviorRef:
+        name: correlate-resources
+        namespace: audit
+      
+      description: Cross-reference EC2 instances with DNS records
+      
+      # Wait for both parallel stages to complete
+      dependsOn:
+        - fetch-ec2-instances-task
+        - fetch-dns-records-task
+      
+      inputs:
+        instances: "{{ tasks['fetch-ec2-instances-task'].outputs['ec2-instances'] }}"
+        dnsRecords: "{{ tasks['fetch-dns-records-task'].outputs['dns-records'] }}"
+        matchStrategy: "{{ workflow.inputs.matchStrategy }}"
+      
+      outputs:
+        - name: correlation-matrix
+          from: correlationMatrix
+        - name: correlation-issues
+          from: issues
+        - name: correlation-summary
+          from: summary
+      
+      retryPolicy:
+        maxAttempts: 1  # No retry for correlation
+      
+      onError:
+        strategy: fail-workflow
+        message: "Correlation step failed; cannot proceed with audit"
+      
+      timeout: "15s"
+
+    # ===========================================================================
+    # STAGE 3: AUDIT RULE VALIDATION
+    # ===========================================================================
+    
+    - name: apply-audit-rules-task
+      taskType: behavior
+      behaviorRef:
+        name: apply-audit-rules
+        namespace: audit
+      
+      description: Apply compliance and governance rules to instances
+      
+      dependsOn:
+        - fetch-ec2-instances-task  # Need instances
+      
+      inputs:
+        instances: "{{ tasks['fetch-ec2-instances-task'].outputs['ec2-instances'] }}"
+        ruleSet: "{{ workflow.inputs.complianceRuleSet }}"
+      
+      outputs:
+        - name: audit-findings
+          from: findings
+        - name: audit-summary
+          from: summary
+      
+      retryPolicy:
+        maxAttempts: 1
+      
+      onError:
+        strategy: continue
+        fallbackValue:
+          findings: []
+          summary:
+            total: 0
+            pass: 0
+            fail: 0
+            warning: 0
+            unevaluated: 0
+            complianceScore: 0
+      
+      timeout: "10s"
+      
+      # Parallelization: Process instances concurrently, max 10 parallel
+      parallelism:
+        type: resource-fan-out
+        maxConcurrency: 10
+        iterateOver: "{{ tasks['fetch-ec2-instances-task'].outputs['ec2-instances'] }}"
+
+    # ===========================================================================
+    # STAGE 4: REPORT GENERATION
+    # ===========================================================================
+    
+    - name: generate-audit-report-task
+      taskType: behavior
+      behaviorRef:
+        name: generate-audit-report
+        namespace: audit
+      
+      description: Generate comprehensive audit report
+      
+      dependsOn:
+        - correlate-resources-task
+        - apply-audit-rules-task
+      
+      inputs:
+        instances: "{{ tasks['fetch-ec2-instances-task'].outputs['ec2-instances'] }}"
+        correlations: "{{ tasks['correlate-resources-task'].outputs['correlation-matrix'] }}"
+        auditFindings: "{{ tasks['apply-audit-rules-task'].outputs['audit-findings'] }}"
+        format: "{{ workflow.inputs.reportFormat }}"
+        includeRecommendations: true
+      
+      outputs:
+        - name: audit-report
+          from: report
+      
+      retryPolicy:
+        maxAttempts: 1
+      
+      onError:
+        strategy: fail-workflow
+        message: "Report generation failed"
+      
+      timeout: "25s"
+
+    # ===========================================================================
+    # STAGE 5: LOGGING AND PERSISTENCE
+    # ===========================================================================
+    
+    - name: audit-log-and-persist-task
+      taskType: behavior
+      behaviorRef:
+        name: audit-log-and-persist
+        namespace: audit
+      
+      description: Log audit execution and persist report to storage
+      
+      dependsOn:
+        - generate-audit-report-task
+      
+      inputs:
+        auditReport: "{{ tasks['generate-audit-report-task'].outputs['audit-report'] }}"
+        executionTrace:
+          startTime: "{{ workflow.startTime }}"
+          endTime: "{{ now() }}"
+          steps:
+            - stepName: fetch-ec2-instances
+              status: "{{ tasks['fetch-ec2-instances-task'].status }}"
+              durationMs: "{{ tasks['fetch-ec2-instances-task'].duration }}"
+            - stepName: fetch-dns-records
+              status: "{{ tasks['fetch-dns-records-task'].status }}"
+              durationMs: "{{ tasks['fetch-dns-records-task'].duration }}"
+            - stepName: correlate-resources
+              status: "{{ tasks['correlate-resources-task'].status }}"
+              durationMs: "{{ tasks['correlate-resources-task'].duration }}"
+            - stepName: apply-audit-rules
+              status: "{{ tasks['apply-audit-rules-task'].status }}"
+              durationMs: "{{ tasks['apply-audit-rules-task'].duration }}"
+            - stepName: generate-audit-report
+              status: "{{ tasks['generate-audit-report-task'].status }}"
+              durationMs: "{{ tasks['generate-audit-report-task'].duration }}"
+        destination: "{{ workflow.inputs.reportDestination }}"
+        storagePath: "{{ workflow.inputs.reportPath }}"
+        logLevel: "{{ workflow.inputs.logLevel }}"
+      
+      outputs:
+        - name: persistence-result
+          from: persistenceResult
+      
+      retryPolicy:
+        maxAttempts: 2
+        backoffType: exponential
+      
+      onError:
+        strategy: continue  # Non-blocking error; don't fail workflow
+        fallbackValue:
+          persistenceResult:
+            success: false
+            location: null
+            error: "Failed to persist report"
+      
+      timeout: "15s"
+
+  # ===========================================================================
+  # WORKFLOW ORCHESTRATION SETTINGS
+  # ===========================================================================
+  
+  orchestration:
+    # Execution model
+    executionModel: dag  # Directed Acyclic Graph; respects dependsOn
+    
+    # Overall workflow timeout
+    timeout: "5m"
+    
+    # Failure strategy
+    failurePolicy: continue  # Continue on task failure, aggregate results
+    
+    # Maximum parallelism across all tasks
+    maxGlobalConcurrency: 15
+    
+    # Order of task execution (hints to scheduler)
+    taskExecutionOrder:
+      - fetch-ec2-instances-task
+      - fetch-dns-records-task
+      - correlate-resources-task
+      - apply-audit-rules-task
+      - generate-audit-report-task
+      - audit-log-and-persist-task
+
+  # Logging and observability
+  observability:
+    enabled: true
+    
+    logLevel: "{{ workflow.inputs.logLevel }}"
+    
+    metrics:
+      - name: workflow_execution_time
+        type: duration
+      
+      - name: tasks_completed
+        type: counter
+      
+      - name: tasks_failed
+        type: counter
+      
+      - name: api_calls_made
+        type: counter
+      
+      - name: resources_audited
+        type: gauge
+    
+    traces:
+      enabled: true
+      propagateContext: true
+
+  # Approval gates (Phase 2)
+  approvals: []
+
+  # Notifications (Phase 2)
+  notifications: []
+
+  # Workflow versioning
+  version: "1.0"
+  deprecated: false
+  status: active
+
+---
+# Workflow Trigger Configuration
+apiVersion: swamp.sh/v1
+kind: WorkflowTrigger
+metadata:
+  name: cloud-resource-audit-trigger
+  namespace: audit
+  description: Trigger configurations for cloud-resource-audit workflow
+
+spec:
+  workflowRef:
+    name: cloud-resource-audit
+  
+  # Trigger types
+  triggers:
+    
+    # On-demand trigger via API
+    - type: manual
+      name: on-demand-audit
+      description: Manually triggered audit via API or CLI
+      enabled: true
+      inputs:
+        awsRegions: ["us-east-1"]  # Can be overridden per invocation
+        hostedZoneIds: []
+        complianceRuleSet: "default"
+    
+    # Scheduled trigger (daily at 2 AM UTC)
+    - type: schedule
+      name: daily-audit
+      description: Automatic daily audit
+      enabled: true
+      schedule: "0 2 * * *"  # Cron: 2 AM UTC daily
+      inputs:
+        awsRegions: ["us-east-1", "us-west-2", "eu-west-1"]
+        hostedZoneIds: ["Z12345ABCDEF"]
+        complianceRuleSet: "production"
+        persistReport: true
+        reportDestination: "s3"
+        reportPath: "s3://swamp-audits/{{ date.year }}/{{ date.month }}/{{ date.day }}/"
+    
+    # Event-based trigger (Phase 2)
+    # - type: event
+    #   name: on-instance-launch
+    #   description: Audit when new instance is launched
+    #   eventSource: ec2
+    #   eventType: instance-launched
+    #   enabled: false
+
+  # Trigger-level error handling
+  onTriggerError:
+    strategy: log-and-alert
+    alertChannels:
+      - type: email
+        recipients: ["platform-team@swampclub.internal"]
+      - type: slack
+        channel: "#infrastructure-alerts"
+
+---
+# Workflow History Retention Policy
+apiVersion: swamp.sh/v1
+kind: WorkflowRetentionPolicy
+metadata:
+  name: audit-retention-policy
+  namespace: audit
+
+spec:
+  workflowRef:
+    name: cloud-resource-audit
+  
+  # Retention rules
+  retention:
+    successful:
+      maxAge: "90 days"
+      maxCount: 100
+    
+    failed:
+      maxAge: "30 days"
+      maxCount: 50
+    
+    partial:
+      maxAge: "60 days"
+      maxCount: 75
+  
+  # Archive rules
+  archive:
+    enabled: true
+    destination: "s3://swamp-audit-archive/"
+    compressionFormat: "gzip"
+
+---
+# Workflow Dashboard (Phase 2 - Visualization)
+# apiVersion: swamp.sh/v1
+# kind: Dashboard
+# metadata:
+#   name: audit-dashboard
+#   namespace: audit
+# 
+# spec:
+#   workflowRef:
+#     name: cloud-resource-audit
+#   
+#   panels:
+#     - title: "Audit Execution Timeline"
+#       type: timeline
+#       metrics:
+#         - workflow_execution_time
+#     
+#     - title: "Compliance Score Trend"
+#       type: line-chart
+#       metrics:
+#         - compliance_score
+#       timeRange: "30d"
+#     
+#     - title: "Issues by Severity"
+#       type: bar-chart
+#       metrics:
+#         - critical_issues
+#         - high_severity_issues
+#         - medium_issues

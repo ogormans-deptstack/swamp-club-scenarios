@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/cost-guard/cost-guard'
+typeVersion: 2026.12.20.1
+id: 73160deb-609b-4c46-86d7-55431e821729
+name: cost-guard
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

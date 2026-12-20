@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/audit/list-ec2-instances'
+typeVersion: 2026.12.20.1
+id: 85c41a55-46d9-43fc-9918-6342ca55bfed
+name: audit-ec2
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

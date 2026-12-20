@@ -1,0 +1,849 @@
+# Swamp Behavior Definitions - Cloud Resource Audit Scenario
+# Version: 1.0
+# This file defines reusable behavior units that compose the audit workflow
+
+---
+# Behavior 1: Fetch EC2 Instances from AWS
+apiVersion: swamp.sh/v1
+kind: Behavior
+metadata:
+  name: fetch-ec2-instances
+  namespace: audit
+  description: Query AWS EC2 to list running instances across specified regions
+  tags:
+    - aws
+    - inventory
+    - parallel
+
+spec:
+  # Input contract
+  inputs:
+    awsRegions:
+      type: array
+      items:
+        type: string
+      description: List of AWS regions to query (e.g., us-east-1, us-west-2)
+      default: ["us-east-1"]
+      required: true
+    
+    filters:
+      type: object
+      description: Optional filters for EC2 describe-instances API
+      properties:
+        instanceState:
+          type: array
+          items:
+            type: string
+            enum: [running, stopped, terminated]
+          default: ["running"]
+        
+        tags:
+          type: object
+          description: Filter instances by tags (key-value pairs)
+          additionalProperties:
+            type: string
+      
+      required: false
+    
+    maxRetries:
+      type: integer
+      default: 3
+      description: Maximum retry attempts on transient failures
+    
+    retryBackoffMs:
+      type: integer
+      default: 2000
+      description: Initial backoff milliseconds (exponential: 2s, 4s, 8s)
+
+  # Output contract
+  outputs:
+    instances:
+      type: array
+      description: List of EC2 instances matching criteria
+      items:
+        type: object
+        properties:
+          instanceId:
+            type: string
+            description: AWS instance ID (e.g., i-0123456789abcdef0)
+          
+          publicIp:
+            type: string
+            nullable: true
+            description: Public IP address if assigned
+          
+          privateIp:
+            type: string
+            description: Private IP address
+          
+          state:
+            type: string
+            enum: [running, stopped, terminated]
+            description: Current instance state
+          
+          tags:
+            type: object
+            description: Instance tags as key-value pairs
+            additionalProperties:
+              type: string
+          
+          launchTime:
+            type: string
+            format: date-time
+            description: When the instance was launched (ISO 8601)
+          
+          securityGroups:
+            type: array
+            items:
+              type: object
+              properties:
+                groupId:
+                  type: string
+                groupName:
+                  type: string
+          
+          rootDeviceEncryption:
+            type: boolean
+            description: Whether root EBS volume is encrypted
+    
+    metadata:
+      type: object
+      properties:
+        regionsQueried:
+          type: array
+          items:
+            type: string
+        
+        regionsUnavailable:
+          type: array
+          items:
+            type: object
+            properties:
+              region:
+                type: string
+              reason:
+                type: string
+                enum: [AccessDenied, Timeout, Throttle]
+        
+        totalCount:
+          type: integer
+        
+        timestamp:
+          type: string
+          format: date-time
+        
+        executionTimeMs:
+          type: integer
+
+  # Error handling
+  errors:
+    - name: RegionAccessDenied
+      code: EC2_ACCESS_DENIED
+      description: IAM permissions insufficient for specified region
+      retryable: false
+    
+    - name: ThrottleLimit
+      code: EC2_THROTTLE
+      description: AWS API rate limit exceeded
+      retryable: true
+    
+    - name: Timeout
+      code: EC2_TIMEOUT
+      description: API call exceeded timeout threshold
+      retryable: true
+    
+    - name: InvalidRegion
+      code: EC2_INVALID_REGION
+      description: Specified region does not exist
+      retryable: false
+
+  # Execution constraints
+  constraints:
+    timeout: "30s"
+    maxConcurrency: 3  # Parallel regions
+    retryStrategy:
+      type: exponential
+      baseDelayMs: 2000
+      maxAttempts: 3
+
+  # Dependencies
+  dependencies: []
+
+---
+# Behavior 2: Fetch DNS Records from Route53
+apiVersion: swamp.sh/v1
+kind: Behavior
+metadata:
+  name: fetch-dns-records
+  namespace: audit
+  description: Query Route53 to list A/AAAA records for specified zones
+  tags:
+    - aws
+    - dns
+    - parallel
+
+spec:
+  inputs:
+    hostedZoneIds:
+      type: array
+      items:
+        type: string
+      description: Route53 hosted zone IDs (e.g., Z12345ABCDEF)
+      required: true
+    
+    recordTypes:
+      type: array
+      items:
+        type: string
+        enum: [A, AAAA, CNAME, MX, TXT]
+      default: [A, AAAA]
+      description: DNS record types to retrieve
+    
+    nameFilter:
+      type: string
+      description: Optional regex to filter record names
+      required: false
+
+  outputs:
+    records:
+      type: array
+      items:
+        type: object
+        properties:
+          name:
+            type: string
+            description: Full DNS record name
+          
+          type:
+            type: string
+            enum: [A, AAAA, CNAME, MX, TXT]
+          
+          ttl:
+            type: integer
+            description: Time-to-live in seconds
+          
+          values:
+            type: array
+            items:
+              type: string
+            description: Record values (IPs for A/AAAA, domains for CNAME, etc.)
+          
+          managedBy:
+            type: string
+            description: Resource identifier (e.g., terraform, manual, cloudformation)
+            nullable: true
+    
+    metadata:
+      type: object
+      properties:
+        zonesQueried:
+          type: array
+          items:
+            type: string
+        
+        zonesUnavailable:
+          type: array
+          items:
+            type: object
+            properties:
+              zoneId:
+                type: string
+              reason:
+                type: string
+        
+        totalRecords:
+          type: integer
+        
+        timestamp:
+          type: string
+          format: date-time
+        
+        executionTimeMs:
+          type: integer
+
+  errors:
+    - name: ZoneNotFound
+      code: ROUTE53_ZONE_NOT_FOUND
+      retryable: false
+    
+    - name: AccessDenied
+      code: ROUTE53_ACCESS_DENIED
+      retryable: false
+    
+    - name: Throttle
+      code: ROUTE53_THROTTLE
+      retryable: true
+    
+    - name: Timeout
+      code: ROUTE53_TIMEOUT
+      retryable: true
+
+  constraints:
+    timeout: "15s"
+    maxConcurrency: 2  # Parallel zones
+    retryStrategy:
+      type: exponential
+      baseDelayMs: 1000
+      maxAttempts: 3
+
+  dependencies: []
+
+---
+# Behavior 3: Correlate Resources (EC2 ↔ DNS)
+apiVersion: swamp.sh/v1
+kind: Behavior
+metadata:
+  name: correlate-resources
+  namespace: audit
+  description: Cross-reference EC2 instances with DNS records; identify mismatches
+  tags:
+    - correlation
+    - analysis
+
+spec:
+  inputs:
+    instances:
+      type: array
+      description: EC2 instances from fetch-ec2-instances
+      items:
+        type: object
+    
+    dnsRecords:
+      type: array
+      description: DNS records from fetch-dns-records
+      items:
+        type: object
+    
+    matchStrategy:
+      type: string
+      enum: [ip, hostname, hybrid]
+      default: hybrid
+      description: |
+        - ip: Match by IP address (strict)
+        - hostname: Match by name pattern (loose)
+        - hybrid: Try both; prefer IP, fallback to hostname
+    
+    domainSuffix:
+      type: string
+      description: DNS domain suffix for hostname matching (e.g., .swampclub.internal)
+      required: false
+
+  outputs:
+    correlationMatrix:
+      type: object
+      properties:
+        matched:
+          type: array
+          description: EC2 instances successfully matched to DNS records
+          items:
+            type: object
+            properties:
+              instanceId:
+                type: string
+              dnsName:
+                type: string
+              ipMatch:
+                type: boolean
+              hostnameMatch:
+                type: boolean
+              confidence:
+                type: number
+                description: Match confidence score (0.0 to 1.0)
+        
+        orphaned:
+          type: array
+          description: EC2 instances with no corresponding DNS record
+          items:
+            type: object
+            properties:
+              instanceId:
+                type: string
+              instanceName:
+                type: string
+              instanceIp:
+                type: string
+              reason:
+                type: string
+        
+        dangling:
+          type: array
+          description: DNS records with no corresponding EC2 instance
+          items:
+            type: object
+            properties:
+              dnsName:
+                type: string
+              ipAddress:
+                type: string
+              reason:
+                type: string
+        
+        unmatched:
+          type: array
+          description: Resources that failed matching logic
+          items:
+            type: object
+            properties:
+              resourceId:
+                type: string
+              reason:
+                type: string
+    
+    issues:
+      type: array
+      description: Identified mismatches and anomalies
+      items:
+        type: object
+        properties:
+          type:
+            type: string
+            enum: [ORPHANED_INSTANCE, DANGLING_DNS, IP_MISMATCH, NAME_MISMATCH]
+          
+          severity:
+            type: string
+            enum: [LOW, MEDIUM, HIGH, CRITICAL]
+          
+          resourceId:
+            type: string
+          
+          relatedResource:
+            type: string
+            nullable: true
+          
+          recommendation:
+            type: string
+    
+    summary:
+      type: object
+      properties:
+        totalInstances:
+          type: integer
+        totalDnsRecords:
+          type: integer
+        matchedCount:
+          type: integer
+        orphanedCount:
+          type: integer
+        danglingCount:
+          type: integer
+        matchPercentage:
+          type: number
+
+  errors:
+    - name: NoDataProvided
+      code: CORR_NO_DATA
+      description: Either instances or DNS records list is empty
+      retryable: false
+    
+    - name: CorrelationFailed
+      code: CORR_FAILED
+      description: Unexpected error during correlation logic
+      retryable: false
+
+  constraints:
+    timeout: "10s"
+    maxConcurrency: 1  # Sequential
+
+  dependencies:
+    - fetch-ec2-instances
+    - fetch-dns-records
+
+---
+# Behavior 4: Apply Audit Rules
+apiVersion: swamp.sh/v1
+kind: Behavior
+metadata:
+  name: apply-audit-rules
+  namespace: audit
+  description: Validate resources against compliance and governance rules
+  tags:
+    - compliance
+    - validation
+    - parallel
+
+spec:
+  inputs:
+    instances:
+      type: array
+      description: EC2 instances to audit
+      items:
+        type: object
+    
+    rules:
+      type: array
+      description: Audit rules to apply
+      items:
+        type: object
+        properties:
+          ruleId:
+            type: string
+            description: Unique rule identifier
+          
+          name:
+            type: string
+            description: Human-readable rule name
+          
+          type:
+            type: string
+            enum: [naming, tagging, security, encryption, configuration]
+          
+          enabled:
+            type: boolean
+            default: true
+          
+          severity:
+            type: string
+            enum: [LOW, MEDIUM, HIGH, CRITICAL]
+          
+          logic:
+            type: object
+            description: Rule evaluation logic (varies by type)
+          
+          remediation:
+            type: object
+            nullable: true
+            description: Optional automated fix (not in Phase 1)
+    
+    ruleSet:
+      type: string
+      enum: [default, strict, production, development]
+      default: default
+      description: Named rule set to apply
+  
+  outputs:
+    findings:
+      type: array
+      description: Per-resource rule evaluation results
+      items:
+        type: object
+        properties:
+          resourceId:
+            type: string
+          
+          rule:
+            type: string
+          
+          status:
+            type: string
+            enum: [PASS, FAIL, WARNING, UNEVALUATED]
+          
+          details:
+            type: string
+            description: Explanation of result
+          
+          severity:
+            type: string
+            enum: [LOW, MEDIUM, HIGH, CRITICAL]
+          
+          evidence:
+            type: object
+            description: Supporting data (actual value vs expected)
+          
+          remediation:
+            type: string
+            nullable: true
+            description: Suggested fix
+    
+    summary:
+      type: object
+      properties:
+        total:
+          type: integer
+          description: Total resources evaluated
+        
+        pass:
+          type: integer
+        
+        fail:
+          type: integer
+        
+        warning:
+          type: integer
+        
+        unevaluated:
+          type: integer
+        
+        complianceScore:
+          type: number
+          description: Percentage of passing rules (0-100)
+        
+        criticalFailures:
+          type: array
+          items:
+            type: object
+            properties:
+              resourceId:
+                type: string
+              rule:
+                type: string
+              severity:
+                type: string
+
+  errors:
+    - name: InvalidRuleSet
+      code: RULES_INVALID_SET
+      description: Named rule set not found
+      retryable: false
+    
+    - name: RuleExecutionFailed
+      code: RULES_EXEC_FAILED
+      description: Error during rule evaluation
+      retryable: true
+
+  constraints:
+    timeout: "5s"
+    maxConcurrency: 10  # Parallel instances
+
+  dependencies:
+    - fetch-ec2-instances
+
+---
+# Behavior 5: Generate Audit Report
+apiVersion: swamp.sh/v1
+kind: Behavior
+metadata:
+  name: generate-audit-report
+  namespace: audit
+  description: Synthesize all audit data into a comprehensive report
+  tags:
+    - reporting
+    - synthesis
+
+spec:
+  inputs:
+    instances:
+      type: array
+      description: EC2 instances audited
+      items:
+        type: object
+    
+    correlations:
+      type: object
+      description: Correlation matrix from correlate-resources
+    
+    auditFindings:
+      type: array
+      description: Findings from apply-audit-rules
+      items:
+        type: object
+    
+    format:
+      type: string
+      enum: [json, csv, html, markdown]
+      default: json
+      description: Output format
+    
+    includeRecommendations:
+      type: boolean
+      default: true
+      description: Include actionable recommendations in report
+
+  outputs:
+    report:
+      type: object
+      properties:
+        auditId:
+          type: string
+          description: Unique audit run identifier
+        
+        timestamp:
+          type: string
+          format: date-time
+        
+        executedBy:
+          type: string
+          description: Agent or user who triggered the audit
+        
+        status:
+          type: string
+          enum: [COMPLETE, PARTIAL, FAILED, NO_DATA]
+        
+        summary:
+          type: object
+          properties:
+            resourcesAudited:
+              type: integer
+            resourcesPassed:
+              type: integer
+            resourcesFailed:
+              type: integer
+            complianceScore:
+              type: number
+            criticalIssues:
+              type: integer
+            highSeverityIssues:
+              type: integer
+        
+        inventorySummary:
+          type: object
+          properties:
+            ec2Instances:
+              type: integer
+            dnsRecords:
+              type: integer
+            orphanedInstances:
+              type: integer
+            danglingDns:
+              type: integer
+        
+        detailedFindings:
+          type: array
+          items:
+            type: object
+        
+        recommendations:
+          type: array
+          items:
+            type: string
+        
+        artifacts:
+          type: object
+          properties:
+            reportFormat:
+              type: string
+            reportContent:
+              type: string
+              description: Serialized report (JSON, CSV, etc.)
+
+  errors:
+    - name: NoDataAvailable
+      code: REPORT_NO_DATA
+      description: Insufficient data to generate report
+      retryable: false
+    
+    - name: TemplateRenderFailed
+      code: REPORT_TEMPLATE_FAILED
+      description: Error rendering report template
+      retryable: false
+
+  constraints:
+    timeout: "20s"
+    maxConcurrency: 1  # Sequential
+
+  dependencies:
+    - correlate-resources
+    - apply-audit-rules
+
+---
+# Behavior 6: Audit Log and Persist
+apiVersion: swamp.sh/v1
+kind: Behavior
+metadata:
+  name: audit-log-and-persist
+  namespace: audit
+  description: Log audit execution and optionally persist to external storage
+  tags:
+    - logging
+    - storage
+    - telemetry
+
+spec:
+  inputs:
+    auditReport:
+      type: object
+      description: Generated audit report
+    
+    executionTrace:
+      type: object
+      description: Detailed execution trace (timing, errors per step)
+      properties:
+        startTime:
+          type: string
+          format: date-time
+        
+        endTime:
+          type: string
+          format: date-time
+        
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              stepName:
+                type: string
+              status:
+                type: string
+              durationMs:
+                type: integer
+              errors:
+                type: array
+                items:
+                  type: object
+    
+    destination:
+      type: string
+      enum: [stdout, file, s3, dynamodb, cmdb]
+      default: stdout
+      description: Where to persist the audit
+    
+    storagePath:
+      type: string
+      nullable: true
+      description: Path/URI for file/S3 storage
+    
+    logLevel:
+      type: string
+      enum: [DEBUG, INFO, WARN, ERROR]
+      default: INFO
+
+  outputs:
+    logEntry:
+      type: object
+      properties:
+        logId:
+          type: string
+        
+        timestamp:
+          type: string
+          format: date-time
+        
+        level:
+          type: string
+        
+        message:
+          type: string
+        
+        auditId:
+          type: string
+        
+        context:
+          type: object
+    
+    persistenceResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        
+        location:
+          type: string
+          nullable: true
+          description: Where the audit was persisted
+        
+        storageSize:
+          type: integer
+          nullable: true
+          description: Bytes written
+        
+        error:
+          type: string
+          nullable: true
+
+  errors:
+    - name: StorageUnavailable
+      code: PERSIST_UNAVAILABLE
+      description: Destination storage not reachable
+      retryable: true
+    
+    - name: PermissionDenied
+      code: PERSIST_PERMISSION_DENIED
+      description: Insufficient permissions for destination
+      retryable: false
+
+  constraints:
+    timeout: "10s"
+    maxConcurrency: 1
+
+  dependencies:
+    - generate-audit-report
