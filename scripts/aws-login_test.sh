@@ -25,6 +25,9 @@ case "$*" in
 esac
 EOF
 chmod +x "$WORK/bin/aws"
+# Stub tofu so tests never depend on (or run) a real OpenTofu install.
+printf '#!/usr/bin/env bash\necho "stub tofu must not be invoked: $*" >&2; exit 9\n' > "$WORK/bin/tofu"
+chmod +x "$WORK/bin/tofu"
 
 run() { PATH="$WORK/bin:$PATH" AWS_CONFIG_FILE="$WORK/config" AWS_SHARED_CREDENTIALS_FILE="$WORK/creds" \
   env -u AWS_ACCESS_KEY_ID bash "$SCRIPT" "$@" 2>&1; }
