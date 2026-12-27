@@ -56,7 +56,7 @@ fixture data and makes no network calls.
 ```bash
 swamp workflow run cloud-resource-audit
 swamp workflow run cloud-resource-audit --input 'regions:json=["us-east-1"]'
-swamp data get audit-report summary --json
+swamp data query 'model("audit-report") && name == "summary"' --select content --single --json
 ```
 
 Real AWS:
