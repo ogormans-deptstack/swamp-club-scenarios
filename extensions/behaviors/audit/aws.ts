@@ -14,8 +14,8 @@ const AUTH_ERROR =
   /(Credential|ExpiredToken|UnrecognizedClient|AccessDenied|Unauthorized|InvalidClientTokenId|SignatureDoesNotMatch|AuthFailure)/i;
 
 const CREDENTIALS_HINT =
-  " Hint: credentials come from the AWS SDK default chain. Set AWS_PROFILE (e.g. swamp-audit-ro; run `aws login --profile swamp-admin` if the session expired) " +
-  "or run under a role that allows the read-only permission named above.";
+  " Hint: credentials come from the AWS SDK default chain. Set AWS_PROFILE, sign in again if the session expired, " +
+  "or run under a role that allows the permission named above.";
 
 /** Builds a fail-fast error naming the operation and scope, with secrets redacted. */
 export function awsError(
