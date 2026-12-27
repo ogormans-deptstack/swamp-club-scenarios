@@ -44,6 +44,10 @@ jobs:
       - run: tofu fmt -check -recursive
       - run: tofu init -backend=false -input=false
       - run: tofu validate
+      - run: tofu -chdir=demo init -backend=false -input=false
+      - run: tofu -chdir=demo validate
+      - run: tofu -chdir=fargate init -backend=false -input=false
+      - run: tofu -chdir=fargate validate
 
   scripts:
     runs-on: ubuntu-latest
@@ -54,3 +58,7 @@ jobs:
           persist-credentials: false
       - run: shellcheck scripts/*.sh
       - run: bash scripts/aws-login_test.sh
+      - run: bash scripts/aws-demo_test.sh
+      - run: bash scripts/aws-fargate_test.sh
+      - run: bash scripts/serve-auth_test.sh
+      - run: bash scripts/publish_test.sh
