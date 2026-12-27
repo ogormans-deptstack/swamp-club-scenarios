@@ -18,14 +18,16 @@ Swamp vault, not in workflow arguments, not in GitHub secrets.
 
 ## 0. Current target: free-plan standalone account (<ACCOUNT_ID>)
 
-The target is a personal **AWS Free plan** account: $100 credits, which end 2027-06-20 or when spent. It's standalone, with no Organization, so:
+The target is a personal **AWS Free plan** (trial) account: $100 credits, which end 2027-06-20 or when spent. It's standalone, with no Organization, so:
 
 - **Humans: `iam_user` mode.** In the console as root: add MFA (passkey) and check there are no root keys. Create one IAM user with console access only and a passkey MFA, and give it `AdministratorAccess` (temporary) and `SignInLocalDevelopmentAccess`. Then:
   ```sh
   scripts/aws-login.sh configure --account-id <ACCOUNT_ID> --mode iam_user --user <iam-user>
+  # in the browser: sign out of root and sign in as the IAM user, or `aws login` will use root
   scripts/aws-login.sh login              # aws login (browser + MFA)
   # set admin_principal_arn / alert_email in infra/terraform.tfvars (TODOs)
   scripts/aws-login.sh bootstrap          # plan -> type "apply"
+  scripts/aws-demo.sh up                  # throwaway database for real runs, then: run ..., down (§3.5)
   scripts/aws-login.sh finish-bootstrap   # attach least-privilege policy, detach AdministratorAccess
   ```
 - **Budgets track gross usage** (`budget_include_credits = false`, the default). Otherwise the free-plan credits would net spend to ~$0, and neither the alerts nor the kill-switch would fire while the $100 is being burned. Sizing: $15/month, $1/day, anomaly alert at $2. The cost guard's own swamp budget is $15/month (metered).
@@ -134,7 +136,7 @@ Options considered and rejected:
 
    | Role | Allows | Notably not allowed |
    |---|---|---|
-   | `swamp-audit-ro` | `ec2:Describe*`, `route53:List*`/`Get*` | Any write |
+   | `swamp-audit-ro` | `ec2:Describe*`, `route53:List*`/`Get*`, and listing APIs, function URLs, AgentCore gateways and runtimes, and load balancers | Any write |
    | `swamp-rotation` | `secretsmanager:{Describe,GetSecretValue,PutSecretValue,UpdateSecretVersionStage}` on `secret:swamp/*`, `GetRandomPassword`, `rds:DescribeDBInstances`, optional `kms:Decrypt/GenerateDataKey` via Secrets Manager | `rds:ModifyDBInstance`. The Postgres password is changed with `ALTER ROLE` over SQL. |
    | `swamp-health-ro` | `logs:StartQuery` on `var.log_group_arns` only, `logs:GetQueryResults/StopQuery`, `cloudwatch:GetMetricData`, `rds:DescribeDBInstances` | Logs Insights on any other log group |
    | `swamp-finops-ro` | `ce:GetCostAndUsage/GetCostForecast/GetAnomalies(+Monitors/Subscriptions)`, `budgets:ViewBudget`, `cost-optimization-hub:List/GetRecommendation(s)`, `compute-optimizer:Get*`, `finops-agent:Get*/List*` (from `var.finops_agent_read_actions`) | Any budget/CE write |
@@ -160,12 +162,12 @@ Options considered and rejected:
    workflow arguments, tfvars, or state.
 7. **Kill switch without SCPs.** `infra/modules/cost-controls` creates monthly
    and daily budgets (80% forecast and 100% actual alerts to a KMS-encrypted SNS
-   topic + email), two Cost Anomaly Detection monitors (per-service and
-   `swamp-managed` tag) with an IMMEDIATE SNS subscription, and an
-   `aws_budgets_budget_action`. At **100% actual monthly spend** that action
-   automatically (`APPLY_IAM_POLICY`, `AUTOMATIC`) attaches the deny-all policy
-   `swamp-cost-killswitch` to all four workload roles. The Budgets execution role
-   can only attach or detach that one policy on those four roles.
+   topic + email), an `aws_budgets_budget_action` and, once Cost Explorer is
+   on, two Cost Anomaly Detection monitors (per-service and `swamp-managed`
+   tag) with an IMMEDIATE SNS subscription. At **100% actual monthly spend** the
+   budget action automatically (`APPLY_IAM_POLICY`, `AUTOMATIC`) attaches the
+   deny-all policy `swamp-cost-killswitch` to all four workload roles. The Budgets
+   execution role can only attach or detach that one policy on those four roles.
    - Limits: Budgets evaluates spend a few times a day, so the action can lag
      real spend by hours. It stops Swamp from making calls, but it does not stop
      resources that are already running.
@@ -191,9 +193,11 @@ bootstrap power at the end.
    preferred). Confirm in Security credentials that there are **no root access
    keys**.
 2. Account settings: enable **IAM user and role access to Billing
-   information**. Without it, no IAM principal can read budgets or Cost Explorer.
-3. Open Cost Explorer once to enable it. Set alternate contacts (billing,
-   security, operations).
+   information**, so that your own user can open the billing and Cost Explorer
+   pages. The APIs don't depend on it.
+3. Set alternate contacts (billing, security, operations). Optional: open Cost
+   Explorer once, which switches it on. Otherwise AWS does that when `bootstrap`
+   creates the first budget (§3.2).
 4. Create the human principal, either:
    - **A (`saml_federated`)**: IAM > Identity providers > add SAML provider
      (upload your IdP metadata). Create role `swamp-human` whose trust allows
@@ -219,7 +223,7 @@ scripts/aws-login.sh configure --account-id <12-digit-id> --mode saml        # o
 scripts/aws-login.sh login              # browser + MFA; refuses root, wrong account, env/static keys, IAM users with access keys
 cp infra/terraform.tfvars.example infra/terraform.tfvars   # fill in (git-ignored)
 scripts/aws-login.sh bootstrap          # tofu init + plan, then asks you to type "apply"
-# confirm the SNS email, create the FinOps agent space (§3.4), then:
+# confirm the SNS email, create the FinOps agent space (§3.4), make the real runs (§3.5), then:
 scripts/aws-login.sh finish-bootstrap   # attaches the least-privilege policy, asks you to type "detach", removes AdministratorAccess, verifies roles
 scripts/aws-login.sh verify             # day to day: checks every swamp-* role can be assumed
 scripts/aws-login.sh logout
@@ -243,14 +247,22 @@ tofu apply bootstrap.tfplan
 Afterwards:
 
 - Confirm the SNS email subscription from your inbox, or nothing is delivered.
-- Optional: create an S3 state bucket, uncomment `infra/backend.tf`, and run
-  `tofu init -migrate-state`.
+- Optional: move this stack's state to S3. `infra/backend.tf` has the steps.
 - After roughly 24 h, once `swamp-managed` shows in Billing > Cost allocation tags,
   set `activate_cost_allocation_tag = true` and apply again. Until then the
   tag-scoped anomaly monitor sees no spend.
-- If `apply` fails with a limit error on the SERVICE anomaly monitor, AWS
-  already created a default one. Set `create_service_anomaly_monitor = false`
-  and `existing_service_anomaly_monitor_arn`.
+- **Cost Anomaly Detection** needs Cost Explorer, which AWS switches on when the
+  account's first budget is created. That can take 24 hours, so the first
+  `bootstrap` of a new account leaves it out and says so. Run `bootstrap` again
+  later, and before `finish-bootstrap`, because it needs `AdministratorAccess`.
+  - Before that, AWS answers `User not enabled for cost explorer access`, even to
+    an administrator. No IAM policy changes it.
+  - An account can have only one per-service monitor, and AWS makes one itself
+    when Cost Explorer comes on. `bootstrap` finds it and adds our alert to it.
+  - `bootstrap` writes what it found to the git-ignored
+    `infra/cost-explorer.auto.tfvars`. When you run tofu by hand, set
+    `enable_cost_anomaly_detection`, `create_service_anomaly_monitor` and
+    `existing_service_anomaly_monitor_arn` yourself.
 
 ### 3.3 Remove bootstrap access
 
@@ -293,6 +305,79 @@ https://docs.aws.amazon.com/finops-agent/latest/userguide/setting-up.html ·
 announcement: https://aws.amazon.com/about-aws/whats-new/2026/06/aws-finops-agent-preview/ ·
 user guide: https://docs.aws.amazon.com/finops-agent/latest/userguide/what-is.html
 
+### 3.5 Real runs with throwaway targets
+
+`credential-rotation` and `health-check-and-alert` need something to act on.
+`scripts/aws-demo.sh` creates it, runs the workflows for real and deletes it
+again. Use it between `bootstrap` and `finish-bootstrap`: `up` and `down` need
+`AdministratorAccess`. Stop `swamp serve` first, because it holds the write lock.
+
+```sh
+scripts/aws-demo.sh run audit      # read-only, needs no `up`
+scripts/aws-demo.sh run finops     # read-only, needs no `up`; Cost Explorer costs $0.01 per call
+scripts/aws-demo.sh up             # shows the plan and asks before creating anything
+scripts/aws-demo.sh run health
+scripts/aws-demo.sh run rotation
+scripts/aws-demo.sh down           # shows what it deletes and asks
+```
+
+`up` applies `infra/demo/`, a separate stack with its own local state:
+
+| Resource | Why |
+|---|---|
+| RDS PostgreSQL `swamp-demo` (`db.t4g.micro`, 20 GB) | Rotation changes a password on it, health checks it. Public, but only your current IP address may connect, and only with TLS. |
+| Secret `swamp/staging/app-db` | The login that rotates. |
+| Log group `/aws/rds/instance/swamp-demo/postgresql` | What the log check queries. A small extra policy on `swamp-health-ro` allows that. |
+| Daily budget `swamp-demo-left-running` | Alerts on any day the database costs more than $0.30, which means it was left on. |
+
+- **Cost:** about $0.60 a day at us-east-1 list prices (instance $0.016/h, public
+  IPv4 $0.005/h, storage $0.115 per GB-month, two secrets at $0.40/month).
+- **Free plan:** RDS allows only the micro classes and refuses longer backup
+  retention, so backups are off.
+- **Passwords** are never printed, passed as arguments or written to the tofu
+  state. RDS keeps the admin password in Secrets Manager. `up` copies it to the
+  swamp vault as `RDS_ADMIN_PASSWORD` and stores a read-only monitoring login as
+  `HEALTH_DB_PRIMARY_URL`.
+- **After a week,** RDS replaces the admin password. Run `up` again to refresh the
+  vault. Also run it again when your IP address changes.
+- **TLS:** rotation verifies the server certificate. The health probe encrypts but
+  does not verify it, because its driver cannot take the RDS certificates from a
+  URL. Its role can only read statistics.
+
+### 3.6 Scheduled runs in Fargate (proof of concept)
+
+`scripts/aws-fargate.sh up` lets the audit and the check-in run in AWS on a
+schedule, with no server. [operations.md](operations.md) describes how to use it. Run it between
+`bootstrap` and `finish-bootstrap`: it changes IAM, so it needs
+`AdministratorAccess`. It works in two steps, and asks before each one.
+
+**This stack** gets three additions, which stay after `down` and cost nothing:
+
+- The encrypted bucket `swamp-tofu-state-<account_id>` (`create_tofu_state_bucket`).
+  It holds the state of `infra/fargate/`, and can hold the state of this stack too.
+- ECS tasks in this account may use `swamp-audit-ro` (`ecs_trusted_roles`). Starting
+  a task with that role also takes `iam:PassRole`, which only an administrator and
+  the scheduler have.
+- The permissions boundary allows S3, for the bucket `swamp-data-<account_id>` only.
+
+`up` writes these settings to the git-ignored `infra/fargate.auto.tfvars`, so that a
+later `bootstrap` keeps them.
+
+**`infra/fargate/`** is a separate stack:
+
+| Resource | Why |
+|---|---|
+| Bucket `swamp-data-<account_id>` and its KMS key | Swamp's run history and results and the page for agents (read and write), and the code to run (read only). |
+| Secret `swamp-fargate/api-key` | The swamp-club.com API key. The script stores it, so it is never printed, passed as an argument or written to the tofu state. |
+| Extra policy on `swamp-audit-ro` | Access to that bucket and key, for as long as the stack exists. |
+| Two task definitions and a cluster | Two public images: the AWS CLI fetches the code, then swamp runs the workflow. |
+| Role `swamp-fargate-execution` | Lets ECS read the secret and write the log. |
+| Role `swamp-fargate-scheduler` and two schedules | May start these two tasks and nothing else. |
+| Security group | No inbound traffic, HTTPS out. |
+
+`finish-bootstrap` warns you if the stack is still there, because deleting it needs
+`AdministratorAccess` again.
+
 ## 4. How Swamp behaviors pick credentials
 
 - Extensions build AWS SDK clients **with no explicit credentials**, so the
@@ -325,7 +410,9 @@ user guide: https://docs.aws.amazon.com/finops-agent/latest/userguide/what-is.ht
 
 - `infra/` - OpenTofu root (`versions.tf` pins `hashicorp/aws = 6.75.0`,
   `required_version >= 1.8`). Modules: `iam-boundary`, `workload-roles`,
-  `github-oidc`, `cost-controls`, `detective`, `finops-agent`.
+  `github-oidc`, `cost-controls`, `detective`, `finops-agent`, `private-bucket`.
+- `infra/demo/` - separate root for the throwaway targets (§3.5).
+- `infra/fargate/` - separate root for the scheduled runs (§3.6), with its state in S3.
 - `infra/terraform.tfvars.example` - inputs. The real `terraform.tfvars` is git-ignored.
 - `docs/aws-config.example` - `~/.aws/config` template. There is no credentials file.
 

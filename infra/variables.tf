@@ -88,6 +88,27 @@ variable "ci_trusted_roles" {
   }
 }
 
+variable "ecs_trusted_roles" {
+  description = "Which workload roles ECS tasks in this account may use. Subset of: audit, rotation, health, finops. `scripts/aws-fargate.sh up` sets it to [\"audit\"] in fargate.auto.tfvars."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for r in var.ecs_trusted_roles : contains(["audit", "rotation", "health", "finops"], r)])
+    error_message = "ecs_trusted_roles may only contain audit, rotation, health, finops."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Remote state
+# ---------------------------------------------------------------------------
+
+variable "create_tofu_state_bucket" {
+  description = "Create the encrypted bucket swamp-tofu-state-<account_id>. infra/fargate keeps its tofu state there, and this stack can too (backend.tf). `scripts/aws-fargate.sh up` sets it in fargate.auto.tfvars."
+  type        = bool
+  default     = false
+}
+
 # ---------------------------------------------------------------------------
 # Workload scoping
 # ---------------------------------------------------------------------------
@@ -166,12 +187,23 @@ variable "alert_email" {
     condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
     error_message = "alert_email must be a valid email address."
   }
+
+  validation {
+    condition     = !can(regex("@example\\.(com|net|org)$", lower(var.alert_email)))
+    error_message = "alert_email in infra/terraform.tfvars is still an example address, so no cost alert would reach anyone. Put your own there."
+  }
 }
 
 variable "anomaly_threshold_usd" {
   description = "Minimum absolute total impact (USD) of a cost anomaly before an alert is sent."
   type        = number
   default     = 5
+}
+
+variable "enable_cost_anomaly_detection" {
+  description = "Create the anomaly monitors and their alert. They need Cost Explorer, which AWS switches on (up to 24h) when the account's first budget is created, so leave this false on the first apply. `scripts/aws-login.sh bootstrap` sets it in cost-explorer.auto.tfvars."
+  type        = bool
+  default     = false
 }
 
 variable "create_service_anomaly_monitor" {

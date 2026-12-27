@@ -49,6 +49,11 @@ variable "managed_tag_value" {
   type        = string
 }
 
+variable "enable_cost_anomaly_detection" {
+  description = "Create the anomaly monitors and their alert. Cost Explorer must be on in the account."
+  type        = bool
+}
+
 variable "create_service_anomaly_monitor" {
   description = "Create the (one-per-account) DIMENSIONAL SERVICE monitor."
   type        = bool

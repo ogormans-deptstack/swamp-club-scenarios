@@ -2,7 +2,8 @@
 #   - has the swamp permissions boundary attached,
 #   - caps sessions at one hour,
 #   - trusts only the single human principal (with MFA / SourceIdentity
-#     conditions) and, optionally, GitHub Actions on the main branch.
+#     conditions) and, optionally, GitHub Actions on the main branch and ECS
+#     tasks in this account.
 
 data "aws_partition" "current" {}
 
@@ -12,7 +13,7 @@ locals {
   roles = {
     audit = {
       name        = "${var.role_name_prefix}audit-ro"
-      description = "Swamp audit workflow: read-only EC2 and Route 53 inventory."
+      description = "Swamp audit and check-in workflows: read-only inventory."
       policy      = data.aws_iam_policy_document.audit.json
     }
     rotation = {

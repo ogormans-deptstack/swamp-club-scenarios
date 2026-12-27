@@ -41,6 +41,21 @@ locals {
     "finops-agent:Get*",
     "finops-agent:List*",
     "sts:GetCallerIdentity",
+    "lambda:ListFunctions",
+    "lambda:ListFunctionUrlConfigs",
+    "lambda:ListTags",
+    "elasticloadbalancing:DescribeLoadBalancers",
+    "elasticloadbalancing:DescribeTags",
+    # By name: appsync:List* would include ListApiKeys, which returns the keys.
+    "appsync:GetApi",
+    "appsync:ListApis",
+    "appsync:ListGraphqlApis",
+    # By name: bedrock-agentcore:Get* would include the calls that return tokens,
+    # and GetAgentRuntime, which returns environment variables.
+    "bedrock-agentcore:ListAgentRuntimes",
+    "bedrock-agentcore:ListGateways",
+    "bedrock-agentcore:GetGateway",
+    "bedrock-agentcore:ListTagsForResource",
   ]
 
   iam_write_actions = [
@@ -135,6 +150,28 @@ data "aws_iam_policy_document" "boundary" {
     effect    = "Allow"
     actions   = local.allowed_service_actions
     resources = ["*"]
+  }
+
+  # The lists of APIs only, not what is inside an API.
+  statement {
+    sid     = "AllowListingApis"
+    effect  = "Allow"
+    actions = ["apigateway:GET"]
+    resources = [
+      "arn:${local.partition}:apigateway:*::/apis",
+      "arn:${local.partition}:apigateway:*::/restapis",
+    ]
+  }
+
+  # Swamp's own data, when it runs in AWS (infra/fargate). No other bucket.
+  statement {
+    sid     = "AllowSwampDataBucket"
+    effect  = "Allow"
+    actions = ["s3:ListBucket", "s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [
+      "arn:${local.partition}:s3:::${var.role_name_prefix}data-${var.account_id}",
+      "arn:${local.partition}:s3:::${var.role_name_prefix}data-${var.account_id}/*",
+    ]
   }
 
   statement {

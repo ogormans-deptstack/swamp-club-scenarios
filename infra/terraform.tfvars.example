@@ -5,7 +5,7 @@ region              = "us-east-1"
 admin_principal_arn = "arn:aws:iam::123456789012:role/swamp-human"
 human_identity_mode = "saml_federated" # or "iam_user"
 github_repo         = "your-org/swamp-club-scenarios"
-alert_email         = "alerts@example.com"
+alert_email         = "alerts@example.com" # change this: tofu refuses example addresses
 
 monthly_budget_usd    = 50
 daily_budget_usd      = 5
@@ -18,8 +18,10 @@ log_group_arns = [
 
 # ci_trusted_roles = ["audit", "health", "finops"] # drop "rotation" to keep rotation human-only
 
-# Set false if the account already has a default services anomaly monitor
-# create_service_anomaly_monitor       = false
+# Cost Anomaly Detection: `scripts/aws-login.sh bootstrap` sets these for you in cost-explorer.auto.tfvars.
+# Running tofu by hand? Uncomment them on a later apply, once Cost Explorer has data (docs/aws-auth.md §3.2):
+# enable_cost_anomaly_detection        = true
+# create_service_anomaly_monitor       = false # AWS already made one, and only one is allowed
 # existing_service_anomaly_monitor_arn = "arn:aws:ce::123456789012:anomalymonitor/..."
 
 # Flip to true on a later apply, once swamp-managed shows up in Billing > Cost allocation tags

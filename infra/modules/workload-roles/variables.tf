@@ -50,6 +50,11 @@ variable "ci_trusted_roles" {
   type        = set(string)
 }
 
+variable "ecs_trusted_roles" {
+  description = "Role keys (audit, rotation, health, finops) that ECS tasks in this account may use."
+  type        = set(string)
+}
+
 variable "log_group_arns" {
   description = "Log group ARNs swamp-health-ro may query with Logs Insights."
   type        = list(string)
