@@ -5,12 +5,13 @@ name: health-http
 version: 1
 tags: {}
 globalArguments:
-  # Placeholder endpoints; replace before running with SWAMP_MOCK=false.
+  # Public pages that answer 200, so real runs have something to check. Replace
+  # them with your own services.
   services:
-    - service_name: api-gateway
-      url: https://api.example.com/health
-    - service_name: auth-service
-      url: https://auth.example.com/health
-    - service_name: data-service
-      url: https://data.example.com/health
+    - service_name: project-page
+      url: https://ogormans-deptstack.github.io/swamp-club-scenarios/
+    - service_name: project-repo
+      url: https://github.com/ogormans-deptstack/swamp-club-scenarios
+    - service_name: swamp-club
+      url: https://swamp-club.com/
 methods: {}

@@ -211,7 +211,10 @@ export function createFakeDb(
 export interface MockWorld {
   readonly store: FakeSecretStore;
   readonly db: FakeDb;
-  /** Idempotently creates the secret, the app role and the admin role. */
+  /**
+   * Creates the secret and the app role once. The admin role always takes the
+   * caller's password: environments share this process but not an admin login.
+   */
   seed(secretId: string, username: string, admin?: DbLogin): void;
 }
 
@@ -225,9 +228,7 @@ function createMockWorld(): MockWorld {
     store,
     db,
     seed(secretId, username, admin) {
-      if (admin && db.passwordOf(admin.username) === undefined) {
-        db.seedUser(admin.username, admin.password);
-      }
+      if (admin) db.seedUser(admin.username, admin.password);
       if (store.has(secretId)) return;
       const password = generatePassword(32);
       store.seed(secretId, serializeCredentials({ username, password }));

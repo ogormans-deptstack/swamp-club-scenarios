@@ -38,6 +38,7 @@ swamp behavior create @swamp-club-scenarios/health/check-database health-db
 swamp behavior create @swamp-club-scenarios/health/check-logs     health-logs
 swamp behavior create @swamp-club-scenarios/health/correlate      health-correlate
 swamp behavior create @swamp-club-scenarios/health/route-alert    health-route
+scripts/create-instances.sh   # adds the health-*-<scenario> sets for the demos below
 ```
 
 Global arguments (fields with defaults can be left out):
@@ -75,15 +76,20 @@ CloudWatch needs `logs:StartQuery`, `logs:GetQueryResults` and `logs:StopQuery`.
 
 ```bash
 swamp workflow run health-check-and-alert                 # mock (default)
-SWAMP_MOCK=false swamp workflow run health-check-and-alert # real HTTP/DB/Logs/Slack
+scripts/aws-demo.sh run health                            # real, against the demo database (aws-auth.md §3.5)
+SWAMP_MOCK=false AWS_PROFILE=swamp-health-ro swamp workflow run health-check-and-alert # real, your own targets
 ```
 
-To demo each severity in mock mode, set `mockScenario` on the three check
-instances. They must all use the same value:
+To demo each severity in mock mode, pass `mockScenario`. It picks the
+`health-*-<scenario>` instances, so nothing needs editing:
+
+```bash
+swamp workflow run health-check-and-alert --input mockScenario=outage
+```
 
 | mockScenario | Result |
 | ------------ | ------ |
-| `healthy` | LOW (no route) |
+| `healthy` (default) | LOW (no route) |
 | `lagging` | MEDIUM: replica lag 45000 ms (no route) |
 | `degraded` | HIGH: 1 service down + DB down + 12.5% errors |
 | `outage` | CRITICAL: every service down |
