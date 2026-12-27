@@ -1,0 +1,45 @@
+manifestVersion: 1
+name: "@ogormans/environment-check-in"
+version: "2026.12.27.2"
+license: MIT
+description: |
+  Lists the APIs and MCP servers in an AWS account and writes one page about
+  them for AI agents: what already exists, who owns it, and what to leave
+  alone. It covers API Gateway, AppSync, Lambda function URLs, AgentCore
+  gateways and runtimes, and load balancers. A resource counts as checked in
+  when its tags name an owner and a purpose.
+
+  Read-only. It runs on made-up data until you set `SWAMP_MOCK=false`:
+
+  ```bash
+  swamp extension pull @ogormans/environment-check-in
+  swamp workflow run @ogormans/environment-check-in
+  ```
+releaseNotes: |
+  Finds AgentCore runtimes, which can host agents and MCP servers. Your profile
+  or role needs one more permission for that,
+  `bedrock-agentcore:ListAgentRuntimes`. Without it the page shows runtimes as a
+  gap. AWS's list doesn't say which runtimes are MCP servers, so set the tag
+  `Kind` to `mcp` on those.
+
+  If you skipped 2026.12.27.1, it also needs `appsync:GetApi`,
+  `appsync:ListApis` and `appsync:ListGraphqlApis`, for AppSync APIs.
+repository: https://github.com/ogormans-deptstack/swamp-club-scenarios
+minSwampVersion: "20261219.212937.0"
+labels:
+  - aws
+  - mcp
+  - inventory
+  - ai-agents
+
+paths:
+  base: manifest
+behaviors:
+  - checkin/find_endpoints.ts
+  - checkin/report.ts
+  - checkin/publish.ts
+workflows:
+  - check-in.yaml
+additionalFiles:
+  - README.md
+  - LICENSE
