@@ -1,7 +1,8 @@
 # cost-guard: keeping swamp workflows from spiking the AWS bill
 
-cost-guard protects the AWS bill from three workflows: `cloud-resource-audit`,
-`credential-rotation` and `health-check-and-alert`. It has two layers:
+cost-guard protects the AWS bill from four workflows: `cloud-resource-audit`,
+`credential-rotation`, `health-check-and-alert` and `environment-check-in`. It
+has two layers:
 
 | Layer | What | Where |
 | ----- | ---- | ----- |
@@ -21,9 +22,9 @@ Code: `extensions/behaviors/cost-guard/`. Config: `config/cost-limits.yaml`.
 Never pass AWS keys. Live calls use only the SDK default credential chain.
 `SWAMP_MOCK` decides the mode (see `_shared/mock.ts`): every value except
 `false` means mock mode, which uses fixtures and makes no network calls.
-`@webframp/aws/cost-explorer` has no mock mode. In `cost-guard-daily` its step
-has `allowFailure: true`, and in mock mode `finops-report` falls back to fixture
-cost drivers when that behavior has no data.
+`@webframp/aws/cost-explorer` has no mock mode, so `cost-guard-daily` skips its
+step unless `SWAMP_MOCK=false`. In mock mode `finops-report` uses fixture cost
+drivers instead.
 
 ## Layer 1: preflight
 
@@ -33,7 +34,7 @@ cost drivers when that behavior has no data.
 | -------------------------- | -------- |
 | `decision` / `decision-<workflow>` | `{ workflow, decision, reasons[], monthToDateUsd, forecastUsd, budgetUsd, runsInLastHour, runsToday, bytesToday, checkedAt, spendSource: metered\|account, costDataSource: cache\|live\|unavailable, costDataError, usage, slack }` |
 | `costCache` / `cost-snapshot` | Spend snapshot shared by all workflows, tagged `source: metered\|account` (account: Cost Explorer + Budgets) |
-| `runLedger` / `runs-<workflow>` | Timestamps of admitted (non-blocked) runs from the last 25 h |
+| `runLedger` / `runs-<workflow>` | Timestamps of admitted (non-blocked) runs from the last 25 h. Mock runs go to `mock-runs-<workflow>`, so they never use up a real run's limits |
 
 The decision instance is named per workflow (`decision-<workflow>`) so that
 concurrent workflows cannot read each other's decision between job 0 and the
@@ -50,12 +51,12 @@ unchanged.
 | `metered` (this repo) | Sum of the run costs that `meter` recorded this UTC month across **every workflow listed in `workflows:`** (instances `meter-<workflow>`) | Linear: MTD ÷ elapsed days × days in month. Today counts as elapsed, so on the 1st it is MTD × days in month | `budget.monthlyUsd` | none |
 | `account` | Account-wide Cost Explorer `GetCostAndUsage` | Cost Explorer `GetCostForecast` | AWS Budgets `budget.name`, else `budget.monthlyUsd` | 3 (≈ $0.02) |
 
-**Why metered is used here.** It also works in an account shared with other
-teams. In `account` mode, their spend would count against swamp's budget, so
-swamp workflows would be throttled or blocked for costs swamp did not cause.
-`metered` judges only swamp's own estimated spend
-(`budget.monthlyUsd: 25`, hard cap $23.75, throttle/block at 80%/100% of
-forecast). It also makes no Cost Explorer calls, which saves $0.01 per call.
+**Why metered is used here.** The target is a trial account with a fixed pot of
+credits. `metered` judges swamp's own estimated spend (`budget.monthlyUsd: 15`,
+hard cap $14.25, throttle/block at 80%/100% of forecast) and makes no Cost
+Explorer calls, which saves $0.01 per call. It also suits an account shared with
+other teams. In `account` mode, their spend would count against swamp's budget
+and block workflows for costs swamp did not cause.
 
 Every `reasons` string names the source that was judged: `swamp metered spend
 forecast …` or `account spend month-to-date …`. The decision record also has
@@ -82,7 +83,8 @@ Metered details:
   `unpricedOps`), are not counted.
 
 **Relation to the AWS-side kill switch.** The Terraform in `infra/` creates an
-AWS Budget with a kill-switch action. In a shared account, that budget is
+AWS Budget with a kill-switch action. In a shared account
+(`budget_scope = "swamp_tag"`), that budget is
 scoped by cost-allocation tag to `swamp-managed` resources. AWS cannot tag API
 request charges (Cost Explorer $0.01 requests, Secrets Manager/KMS API calls,
 CloudWatch `GetMetricData`, Logs Insights scans), so the tag-scoped budget
@@ -135,6 +137,7 @@ Per-workflow limits:
 | -------- | -------------- | ---- | ----- |
 | health-check-and-alert | 12 | 10 | maxLogsBytesPerDay 1 GiB |
 | cloud-resource-audit | 4 | 3 | |
+| environment-check-in | 4 | 3 | |
 | credential-rotation | 2 | | `essential: true` |
 | cost-guard-daily | | | maxRunsPerDay 2 |
 | any other workflow | 6 (`defaults`) | | a reason notes that it is unlisted |
@@ -166,7 +169,8 @@ re-run never double-counts.
 
 Some behaviors make billable calls but write no `usage` object, for example the
 registry `cost-explorer` behavior. For these, `externalUsage` gives the calls to
-charge per new data version.
+charge per new data version. Swamp also stores its own method reports under the
+behavior's name, even when a call fails. The meter ignores those.
 
 The run is priced from `pricing` and appended to `meterRun` / `meter-<workflow>`.
 That resource keeps the last 200 runs and holds `latest`, `analysis`,
@@ -194,7 +198,8 @@ dollar figures.
 | `compute-optimizer:*` | 0 (basic recommendations) | https://aws.amazon.com/compute-optimizer/pricing/ |
 | `ssm:*` | 0 (standard throughput) | https://aws.amazon.com/systems-manager/pricing/ |
 | `finops-agent:*` | 0 (preview, standalone) | AWS Cloud Financial Management blog, below |
-| `ec2:*`, `route53:*`, `rds:*`, `tag:*`, `sts:*` | 0 (control-plane reads) | |
+| `s3:PutObject` | 0.005 / 1,000 requests | https://aws.amazon.com/s3/pricing/ |
+| `ec2:*`, `route53:*`, `rds:*`, `tag:*`, `sts:*`, `apigateway:*`, `appsync:*`, `lambda:*`, `elasticloadbalancing:*`, `bedrock-agentcore:*` | 0 (control-plane reads) | |
 
 Operations that have no price are listed in `latest.unpricedOps` and priced at $0.
 
@@ -272,7 +277,7 @@ price their calls, or have an `externalUsage` entry in the config.
 `workflows/cost-guard-daily.yaml` runs daily at 07:00 UTC:
 
 `preflight(workflow=cost-guard-daily)` → assert not blocked →
-`cost-explorer.get_top_cost_drivers(days=30, limit=10)` (`allowFailure`) →
+`cost-explorer.get_top_cost_drivers(days=30, limit=10)` (`allowFailure`, skipped in mock mode) →
 `finops-report.summarize` → `cost-guard.meter(workflow=cost-guard-daily)`.
 
 `finops-report.summarize` is read-only. It writes `summary` / `finops-summary`

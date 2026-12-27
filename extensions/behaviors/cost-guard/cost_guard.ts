@@ -54,7 +54,7 @@ export const behavior = {
     },
     runLedger: {
       description:
-        "Admitted run timestamps for one workflow (instance runs-<workflow>)",
+        "Admitted run timestamps for one workflow (instance runs-<workflow>, or mock-runs-<workflow> in mock mode)",
       schema: z.object({ workflow: z.string(), runs: z.array(z.string()) }),
       lifetime: "7d" as const,
       garbageCollection: 5,

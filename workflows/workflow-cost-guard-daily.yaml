@@ -49,6 +49,9 @@ jobs:
     steps:
       - name: top-cost-drivers
         description: Top service/usage-type cost drivers over 30 days (registry cost-explorer behavior)
+        # cost-explorer has no mock mode. Skip it in mock runs, or it would call
+        # the real API ($0.01) with whatever AWS credentials it finds.
+        guard: ${{ !("SWAMP_MOCK" in env) || env.SWAMP_MOCK != "false" }}
         allowFailure: true
         task:
           type: behavior
@@ -62,7 +65,10 @@ jobs:
         dependsOn:
           - step: top-cost-drivers
             condition:
-              type: completed
+              type: or
+              conditions:
+                - type: completed
+                - type: skipped
         task:
           type: behavior
           behavior: finops-report

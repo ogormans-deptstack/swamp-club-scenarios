@@ -9,8 +9,9 @@ budget:
   #   metered — swamp's OWN spend: run costs recorded by the `meter` step across
   #             every workflow below, this UTC month. No Cost Explorer/Budgets calls.
   #   account — account-wide Cost Explorer month-to-date + forecast (dedicated accounts only).
-  # In an account shared with other teams, account-wide totals would
-  # throttle/block swamp for other people's spend: use metered.
+  # Metered makes no Cost Explorer calls ($0.01 each), which saves trial credits.
+  # In an account shared with other teams it also keeps their spend from
+  # throttling or blocking swamp.
   source: metered
   # Swamp's own monthly budget (metered mode always uses this value; AWS Budgets
   # is only read in account mode).
@@ -63,11 +64,18 @@ pricing:
     "rds:*": 0
     "tag:*": 0
     "sts:*": 0
+    "apigateway:*": 0                    # list calls, for environment-check-in
+    "appsync:*": 0                       # the same; AWS bills queries and events
+    "lambda:*": 0
+    "elasticloadbalancing:*": 0
+    "bedrock-agentcore:*": 0
+    "s3:PutObject": 0.000005             # $0.005 per 1,000 requests
   # CloudWatch Logs Insights, $0.005 per GB of data scanned.
   perGbScannedUsd: 0.005
 
 # Behaviors that make billable calls but write no `usage` object. The meter
-# charges these calls once per new data version the behavior writes.
+# charges these calls once per new data version the behavior writes. Swamp's own
+# method reports do not count.
 externalUsage:
   cost-explorer:                       # @webframp/aws/cost-explorer get_top_cost_drivers
     "ce:GetCostAndUsage": 1
@@ -84,23 +92,63 @@ workflows:
     maxRunsPerHour: 12
     softRunsPerHour: 10
     maxLogsBytesPerDay: 1073741824     # 1 GiB of Logs Insights scans per UTC day
-    behaviors: [health-http, health-db, health-logs, health-correlate, health-route]
+    behaviors:
+      - health-http
+      - health-db
+      - health-logs
+      - health-correlate
+      - health-route
+      # mockScenario: lagging
+      - health-http-lagging
+      - health-db-lagging
+      - health-logs-lagging
+      - health-correlate-lagging
+      # mockScenario: degraded
+      - health-http-degraded
+      - health-db-degraded
+      - health-logs-degraded
+      - health-correlate-degraded
+      # mockScenario: outage
+      - health-http-outage
+      - health-db-outage
+      - health-logs-outage
+      - health-correlate-outage
   cloud-resource-audit:
     essential: false
     maxRunsPerHour: 4
     softRunsPerHour: 3
     behaviors: [audit-ec2, audit-dns, audit-tags, audit-compare, audit-report]
+  environment-check-in:
+    essential: false
+    maxRunsPerHour: 4
+    softRunsPerHour: 3
+    behaviors: [checkin-endpoints, checkin-report, checkin-publish]
   credential-rotation:
     # Essential: budget pressure and missing cost data throttle it instead of blocking it.
     essential: true
     maxRunsPerHour: 2
     behaviors:
+      # environment: staging
       - rotation-secret
       - rotation-db
       - rotation-config
       - rotation-test
       - rotation-rollback
       - rotation-notify
+      # environment: development
+      - rotation-secret-development
+      - rotation-db-development
+      - rotation-config-development
+      - rotation-test-development
+      - rotation-rollback-development
+      - rotation-notify-development
+      # environment: production
+      - rotation-secret-production
+      - rotation-db-production
+      - rotation-config-production
+      - rotation-test-production
+      - rotation-rollback-production
+      - rotation-notify-production
   cost-guard-daily:
     essential: false
     maxRunsPerDay: 2
