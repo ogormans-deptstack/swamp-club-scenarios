@@ -1,5 +1,5 @@
-id: eddc6cb9-ff91-497f-8c4b-68abb0c408fc
-name: "@ogormans/environment-check-in"
+id: b40bfdb8-17c9-40e2-ae9c-60587709e70d
+name: "@ogormans/cloud-check-in"
 description: >-
   Lists the APIs and MCP servers in an AWS account, sees which ones have an
   owner and a purpose, compares that with the previous check, and writes the
@@ -34,8 +34,8 @@ jobs:
         description: List and describe calls only, for every region in one method
         task:
           type: behavior
-          behaviorType: "@ogormans/environment-check-in/find-endpoints"
-          behaviorName: checkin-endpoints
+          behaviorType: "@ogormans/cloud-check-in/find-endpoints"
+          behaviorName: cloud-check-in-endpoints
           methodName: find
           inputs:
             regions: ${{ inputs.regions }}
@@ -48,10 +48,11 @@ jobs:
               type: succeeded
         task:
           type: behavior
-          behaviorType: "@ogormans/environment-check-in/report"
-          behaviorName: checkin-report
+          behaviorType: "@ogormans/cloud-check-in/report"
+          behaviorName: cloud-check-in-report
           methodName: check
           globalArgs:
+            endpointsBehavior: cloud-check-in-endpoints
             ownerTag: ${{ inputs.ownerTag }}
             purposeTag: ${{ inputs.purposeTag }}
 
@@ -65,8 +66,10 @@ jobs:
         guard: ${{ inputs.publishTo == "" }}
         task:
           type: behavior
-          behaviorType: "@ogormans/environment-check-in/publish"
-          behaviorName: checkin-publish
+          behaviorType: "@ogormans/cloud-check-in/publish"
+          behaviorName: cloud-check-in-publish
           methodName: publish
+          globalArgs:
+            reportBehavior: cloud-check-in-report
           inputs:
             to: ${{ inputs.publishTo }}

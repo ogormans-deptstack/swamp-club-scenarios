@@ -43,7 +43,7 @@ Three Swamp demo workflows (audit, rotation, health), plus a cost-control agent 
 | Scripted AWS login/bootstrap (`scripts/aws-login.sh`, 41 offline tests) | ✅ applied 2026-12-23. Cost Anomaly Detection comes with a second `bootstrap` (below) |
 | Throwaway AWS targets and real runs (`scripts/aws-demo.sh`, `infra/demo/`, 29 offline tests) | ✅ `up` and all four real runs worked on 2026-12-23. Not yet checked with `tofu validate` |
 | Scheduled runs without a server (`scripts/aws-fargate.sh`, `infra/fargate/`, 77 offline tests) | ✅ `up` and a real audit run worked on 2026-12-23, and the scheduled audits since then succeeded. The second job, `checkin`, works since 2026-12-26 |
-| Environment check-in, a spike (`extensions/behaviors/checkin/`, `scripts/create-checkin.sh`, `docs/check-in.md`) | ✅ Works in a real account since 2026-12-26: it found both example APIs and published the page. Its first run failed because `publish` refused a global argument, which swamp passes along with a method's own; a test now checks this for every behavior. AppSync works there too since 2026-12-27. AgentCore runtimes were added that day. The call works there, but the account has no runtimes to find |
+| Cloud check-in, a spike (`extensions/behaviors/checkin/`, `scripts/create-checkin.sh`, `docs/check-in.md`) | ✅ Works in a real account since 2026-12-26: it found both example APIs and published the page. Its first run failed because `publish` refused a global argument, which swamp passes along with a method's own; a test now checks this for every behavior. AppSync works there too since 2026-12-27. AgentCore runtimes were added that day. The call works there, but the account has no runtimes to find |
 
 Mock vault secrets in the local `default` vault: `HEALTH_DB_PRIMARY_URL` and `RDS_ADMIN_PASSWORD` (dummy values). `scripts/create-instances.sh` adds `RDS_ADMIN_PASSWORD_DEVELOPMENT` and `RDS_ADMIN_PASSWORD_PRODUCTION`, also dummies.
 
@@ -79,6 +79,7 @@ Mock vault secrets in the local `default` vault: `HEALTH_DB_PRIMARY_URL` and `RD
 - [x] 2026-12-27: committed, so the GitHub repo that the store links to has the extension's source.
 - [x] 2026-12-27: `deno task check` added the check-in's AWS clients to `deno.lock`, so Fargate runs the locked versions.
 - [x] 2026-12-27: AppSync in the trial account: `up examples`, `run checkin` and `context` worked. The page showed `example-prices` and `example-order-events` with address, owner and purpose, warned about the key of `example-prices`, and called neither of them new.
+- [x] 2026-12-28: the check-in extension got the name `@ogormans/cloud-check-in`, starting with version 2026.12.28.1, so that other clouds fit in (the user's decision). `swamp extension deprecate @ogormans/environment-check-in --reason "Renamed" --superseded-by @ogormans/cloud-check-in` points people from the old name to the new one. Its behaviors have new names too, because Swamp refuses an instance name that belongs to another type. This repo's own workflow and behaviors keep their names: the job in Fargate and its cost records go by them.
 - [ ] Move the Swamp API key out of /tmp/swamp_api_key.temp into the keychain.
 
 ## Original Phase 2 list (mostly done)

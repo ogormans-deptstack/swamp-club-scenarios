@@ -1,5 +1,5 @@
 /**
- * Shared schemas of the environment check-in: which APIs and MCP servers exist
+ * Shared schemas of the check-in: which APIs and MCP servers exist
  * in an AWS account, and which of them have an owner and a purpose.
  * Helper module: it exports no `behavior`, so swamp does not load it as one.
  */

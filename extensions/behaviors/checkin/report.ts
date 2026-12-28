@@ -155,7 +155,7 @@ export const behavior = {
         );
         if (!records?.length) {
           throw new Error(
-            `No data from "${endpointsBehavior}". Run it first (workflow environment-check-in does this).`,
+            `No data from "${endpointsBehavior}". Run it first. The check-in workflow does this.`,
           );
         }
         const found = EndpointsResourceSchema.parse(records[0].attributes);

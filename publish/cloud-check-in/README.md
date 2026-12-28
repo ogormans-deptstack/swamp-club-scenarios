@@ -1,4 +1,4 @@
-# Environment check-in
+# Cloud check-in
 
 This extension lists the APIs and MCP servers in an AWS account and writes one page about them. Your AI agents read that page before they start. It tells them what already exists, who owns it, and what to leave alone.
 
@@ -9,9 +9,9 @@ It only reads from AWS. The one thing it can write is the page itself, to an S3 
 This uses made-up data and doesn't touch AWS.
 
 ```bash
-swamp extension pull @ogormans/environment-check-in
-swamp workflow run @ogormans/environment-check-in
-swamp data query 'behaviorName == "checkin-report" && name == "check-mock"' --select attributes.page
+swamp extension pull @ogormans/cloud-check-in
+swamp workflow run @ogormans/cloud-check-in
+swamp data query 'behaviorName == "cloud-check-in-report" && name == "check-mock"' --select attributes.page
 ```
 
 ## Use it on your account
@@ -20,8 +20,8 @@ Sign in to AWS the usual way, with a profile or a role, and set `SWAMP_MOCK=fals
 
 ```bash
 export AWS_PROFILE=my-profile SWAMP_MOCK=false
-swamp workflow run @ogormans/environment-check-in --input 'regions:json=["eu-west-1"]'
-swamp data query 'behaviorName == "checkin-report" && name == "check"' --select attributes.page
+swamp workflow run @ogormans/cloud-check-in --input 'regions:json=["eu-west-1"]'
+swamp data query 'behaviorName == "cloud-check-in-report" && name == "check"' --select attributes.page
 ```
 
 | Input | Default | What it is |

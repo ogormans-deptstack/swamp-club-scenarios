@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes the environment check-in on swamp-club.com, under the name in publish/environment-check-in/manifest.yaml.
+# Publishes the check-in on swamp-club.com, under the name in publish/cloud-check-in/manifest.yaml.
 #
 #   scripts/publish.sh         # builds the extension in dist/ and checks it; publishes nothing
 #   scripts/publish.sh push    # the same, then publishes it for everyone; swamp asks before it does
@@ -9,7 +9,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-readonly SOURCE="publish/environment-check-in" OUT="dist/environment-check-in" BEHAVIORS="extensions/behaviors"
+readonly SOURCE="publish/cloud-check-in" OUT="dist/cloud-check-in" BEHAVIORS="extensions/behaviors"
 readonly WORKFLOW="$SOURCE/check-in.yaml"
 NAME="$(sed -n 's/^name: "\(.*\)"$/\1/p' "$SOURCE/manifest.yaml")"
 readonly NAME

@@ -81,7 +81,7 @@ export const behavior = {
           throw new Error(
             `No "${
               checkName(mocked)
-            }" data from "${reportBehavior}". Run it first (workflow environment-check-in does this).`,
+            }" data from "${reportBehavior}". Run it first. The check-in workflow does this.`,
           );
         }
         if (!mocked) {

@@ -1,4 +1,4 @@
-# Environment check-in
+# Cloud check-in
 
 Every morning, a job lists the APIs and MCP servers in the AWS account and writes one page about them.
 Agents read that page before they start. It tells them what already exists, who owns it, and what to leave alone.
@@ -99,11 +99,13 @@ AWS can block a new API that has no owner. This policy covers API Gateway and La
 
 ## Publish it
 
-`scripts/publish.sh` builds the check-in as a Swamp extension, `@ogormans/environment-check-in`, and runs swamp's checks on it. Only `scripts/publish.sh push` publishes it, and swamp asks before it does.
+`scripts/publish.sh` builds the check-in as a Swamp extension, `@ogormans/cloud-check-in`, and runs swamp's checks on it. Only `scripts/publish.sh push` publishes it, and swamp asks before it does.
 
-An extension must be named after its owner, so the script makes a copy with that name in `dist/`. This repo keeps its own names, and what runs in Fargate doesn't change. The manifest, the README and the workflow for others are in `publish/environment-check-in/`. That workflow has no cost guard, because the cost guard isn't part of the extension.
+An extension must be named after its owner, so the script makes a copy with that name in `dist/`. This repo keeps its own names: its workflow is still called `environment-check-in`, because the job in Fargate and its cost records go by that. The manifest, the README and the workflow for others are in `publish/cloud-check-in/`. That workflow has no cost guard, because the cost guard isn't part of the extension.
 
 For a new version, raise `version` in the manifest first, and say in `releaseNotes` what changed.
+
+Until 2026-12-28 the extension was called `@ogormans/environment-check-in`. The new name leaves room for other clouds.
 
 ## What it doesn't do yet
 
