@@ -8,8 +8,7 @@ Three Swamp demo workflows (audit, rotation, health), plus a cost-control agent 
 
 ## Decisions (from the user)
 - **Public showcase:** https://github.com/ogormans-deptstack/swamp-club-scenarios (scrubbed, squashed history; the full local history is on the unpushed `private-history` branch). Overview page: docs/index.html (GitHub Pages). Schedules are Swamp-native (`trigger.schedule`, run with `swamp serve`); see docs/operations.md. Lab #5644 follow-up text: docs/lab-5644-followup.md.
-- **UPDATE 2026-12-20 (latest):** the target is a personal **Free plan** account <ACCOUNT_ID> (standalone, $100 credits until 2027-06-20). Auth is `iam_user` + `aws login`. Budgets: account scope, gross of credits, $15/month. KMS and the unused-access analyzer are off to save credits. The user will test later this week. See docs/aws-auth.md §0.
-- An account shared with other teams works too: **SSO** for humans, and **swamp-only** budgets (`budget_scope=swamp_tag`, cost-guard `budget.source: metered`). See docs/aws-auth.md §0b.
+- **Target (confirmed 2026-12-22):** personal trial (**Free plan**) account <ACCOUNT_ID> (standalone, $100 credits until 2027-06-20). Auth is `iam_user` + `aws login`. Budgets: account scope, gross of credits, $15/month. KMS and the unused-access analyzer are off to save credits. Set up on 2026-12-23. Scripts start the real runs, and everything else stays in mock mode. See docs/aws-auth.md §0.
 - Backends are AWS-native: Secrets Manager, RDS PostgreSQL, CloudWatch Logs Insights, and Slack. PagerDuty is mocked.
 - Cost control has two layers: an in-workflow `cost-guard` preflight and meter, plus AWS Budgets, Cost Anomaly Detection and AWS Ops Agent for FinOps.
 - Target: a single standalone AWS account with no Organizations.
@@ -36,14 +35,17 @@ Three Swamp demo workflows (audit, rotation, health), plus a cost-control agent 
 | Scaffold + shared helpers | ✅ |
 | Audit, health, rotation, cost-guard behaviors | ✅ 187 tests pass (`deno task test`, with lockfile), check and lint clean, about 98% line coverage per scenario |
 | Infra (OpenTofu) + `docs/aws-auth.md` | ✅ `tofu validate` passes |
-| Behavior instances (`models/`) | ✅ all created. Health and rotation use **placeholder targets**; replace them before running with `SWAMP_MOCK=false` |
+| Behavior instances (`models/`) | ✅ default set created. The `development`/`production` rotation sets and the mock-scenario health sets come from `scripts/create-instances.sh`. Real targets for health and staging rotation come from `scripts/aws-demo.sh up`; the other rotation sets use **placeholders** |
 | Workflows (`workflows/workflow-<name>.yaml`; swamp only loads that name pattern) | ✅ all 4 validate and run in mock mode |
 | Mock-mode verification | ✅ audit summary correct · health = LOW, route skipped · rotation staging OK · forced test-connection failure → rollback ran, run failed, notify ran · admin password absent from run output and datastore · cost-guard run-rate block skipped all audit steps |
 | Lockfile | ✅ `minimumDependencyAge: P14D` in deno.json; AWS SDK 3.1185.0, postgres 3.4.10 |
 | Code review + security review | ✅ done, fixes committed |
-| Scripted AWS login/bootstrap (`scripts/aws-login.sh`, 16 offline tests) | ✅ |
+| Scripted AWS login/bootstrap (`scripts/aws-login.sh`, 41 offline tests) | ✅ applied 2026-12-23. Cost Anomaly Detection comes with a second `bootstrap` (below) |
+| Throwaway AWS targets and real runs (`scripts/aws-demo.sh`, `infra/demo/`, 29 offline tests) | ✅ `up` and all four real runs worked on 2026-12-23. Not yet checked with `tofu validate` |
+| Scheduled runs without a server (`scripts/aws-fargate.sh`, `infra/fargate/`, 77 offline tests) | ✅ `up` and a real audit run worked on 2026-12-23, and the scheduled audits since then succeeded. The second job, `checkin`, works since 2026-12-26 |
+| Cloud check-in, a spike (`extensions/behaviors/checkin/`, `scripts/create-checkin.sh`, `docs/check-in.md`) | ✅ Works in a real account since 2026-12-26: it found both example APIs and published the page. Its first run failed because `publish` refused a global argument, which swamp passes along with a method's own; a test now checks this for every behavior. AppSync works there too since 2026-12-27. AgentCore runtimes were added that day. The call works there, but the account has no runtimes to find |
 
-Mock vault secrets in the local `default` vault: `HEALTH_DB_PRIMARY_URL` and `RDS_ADMIN_PASSWORD` (dummy values).
+Mock vault secrets in the local `default` vault: `HEALTH_DB_PRIMARY_URL` and `RDS_ADMIN_PASSWORD` (dummy values). `scripts/create-instances.sh` adds `RDS_ADMIN_PASSWORD_DEVELOPMENT` and `RDS_ADMIN_PASSWORD_PRODUCTION`, also dummies.
 
 ## Key findings
 - An IAM Identity Center **account instance cannot grant AWS account access** (no permission sets). Humans therefore use SAML federation (preferred) or one IAM user with a passkey and no access keys, plus `aws login` (CLI 2.32 or later). They then assume the `swamp-*` roles, which have a 1h session limit and a permissions boundary. Details are in `docs/aws-auth.md`.
@@ -52,14 +54,32 @@ Mock vault secrets in the local `default` vault: `HEALTH_DB_PRIMARY_URL` and `RD
 
 ## Remaining work
 - [x] Code and security review findings fixed (no CRITICAL; 1 HIGH, all MEDIUM, most LOW). 207 tests. Remaining LOW: previousHash is unsalted SHA-256 of the pre-rotation password (`rotation/generate_secret.ts`); consider HMAC.
-- [ ] Before real rotation: set `sslRootCertPath` to the RDS global bundle in the rotation-db/rollback/test models.
+- [x] 2026-12-23: the staging rotation instances take `dbHost` and `sslRootCertPath` from the environment, which `scripts/aws-demo.sh` sets.
 - [x] A cost-guard block now fails the run (not-blocked assert in all 4 workflows).
 - [ ] Optional: route MEDIUM health alerts to Slack (add MEDIUM to the route-alert guard).
-- [ ] (shared account only) Ask an org admin to activate the `swamp-managed` cost allocation tag.
-- [ ] Free account: create the IAM user (passkey, no keys), fill in the TODOs in infra/terraform.tfvars, then `scripts/aws-login.sh configure --mode iam_user`, `login`, `bootstrap`, `finish-bootstrap`.
+- [x] 2026-12-23: free account: IAM user, `configure`, `login` and `bootstrap` done.
+- [x] 2026-12-23: first real runs: `audit`, `finops`, `health` (LOW) and `rotation` (staging) all succeeded. Slack was mocked, and `finops` had no cost data yet.
+- [x] 2026-12-23: Cost Anomaly Detection is on. The second `bootstrap` added the tag monitor and the alert, and reused the monitor AWS had made.
+- [x] 2026-12-23: `scripts/serve-auth.sh` ran, so `swamp serve` asks for a token (docs/operations.md).
+- [x] 2026-12-23: mock runs have their own cost-guard ledger. A scheduled mock report had used up one of the day's two real `cost-guard-daily` runs. 231 tests.
 - [x] Cost-guard judges swamp's own metered spend (`budget.source: metered`, $25/month); mock runs never count. 224 tests.
-- [ ] Confirm `github_repo` and `alert_email` in the git-ignored `infra/terraform.tfvars`.
-- [ ] Real AWS: `scripts/aws-login.sh configure|login|bootstrap|finish-bootstrap` (docs/aws-auth.md §3.2), then a read-only audit and finops report with `SWAMP_MOCK=false AWS_PROFILE=swamp-audit-ro` / `swamp-finops-ro`. Only with the user's explicit go-ahead.
+- [x] 2026-12-22: the meter no longer counts swamp's own method reports as Cost Explorer calls (it booked $0.03 per `cost-guard-daily` run, even mocked), and that workflow skips Cost Explorer in mock mode. 228 tests.
+- [ ] Run `scripts/create-instances.sh` once, with `swamp serve` stopped. Until then only `environment=staging` and `mockScenario=healthy` have instances.
+- [ ] Cost alerts: `alert_email` for the trial account is set since 2026-12-26 (git-ignored `infra/terraform.tfvars`). Run `up`, then click the link in the email AWS sends. Until then no alert arrives through SNS.
+- [ ] `scripts/aws-demo.sh down`, then `scripts/aws-login.sh finish-bootstrap` (docs/aws-auth.md §3.3 and §3.5). Only with the user's explicit go-ahead.
+- [x] 2026-12-23: real *scheduled* runs: one `swamp serve` has one `AWS_PROFILE`, and each role covers one workflow, so serve stays in mock mode. Instead EventBridge Scheduler starts a Fargate task per run, with the data in S3. Built for the audit (docs/operations.md, docs/aws-auth.md §3.6), and its first real run worked.
+- [x] 2026-12-23: `aws-fargate.sh swamp` found no data after a real run. Swamp's reading commands only look at the local copy, never in S3, so the script now runs `swamp datastore sync --pull` first.
+- [x] 2026-12-26: `aws-fargate.sh status` says whether the scheduled runs worked, without a sign-in to the AWS console. Not yet run against the real data.
+- [x] 2026-12-26: every apply replaced the anomaly monitor for swamp's tag, because AWS stores the tag key as `user:<key>`. Tofu now ignores that.
+- [ ] Fargate: an alert for failed runs, and the other workflows.
+- [x] 2026-12-26: check-in: `up examples`, `run checkin` and `context` worked. The next steps are in docs/check-in.md.
+- [x] 2026-12-27: the user published the check-in as `@ogormans/environment-check-in` 2026.12.26.1 (docs/check-in.md). The store gives it 100 of 100. Extensions are not vetted: a finished push shows up at once.
+- [x] 2026-12-27: the user published 2026.12.27.1, which adds AppSync, and 2026.12.27.2, which adds AgentCore runtimes. The store gives the latest 100 of 100.
+- [x] 2026-12-27: 2026.12.27.2 in the trial account: `up examples`, `run checkin` and `context` worked, with no gap for runtimes in any of the three regions. The account has no runtimes, so finding a real one is still untested.
+- [x] 2026-12-27: committed, so the GitHub repo that the store links to has the extension's source.
+- [x] 2026-12-27: `deno task check` added the check-in's AWS clients to `deno.lock`, so Fargate runs the locked versions.
+- [x] 2026-12-27: AppSync in the trial account: `up examples`, `run checkin` and `context` worked. The page showed `example-prices` and `example-order-events` with address, owner and purpose, warned about the key of `example-prices`, and called neither of them new.
+- [x] 2026-12-28: the check-in extension got the name `@ogormans/cloud-check-in`, starting with version 2026.12.28.1, so that other clouds fit in (the user's decision). `swamp extension deprecate @ogormans/environment-check-in --reason "Renamed" --superseded-by @ogormans/cloud-check-in` points people from the old name to the new one. Its behaviors have new names too, because Swamp refuses an instance name that belongs to another type. This repo's own workflow and behaviors keep their names: the job in Fargate and its cost records go by them.
 - [ ] Move the Swamp API key out of /tmp/swamp_api_key.temp into the keychain.
 
 ## Original Phase 2 list (mostly done)

@@ -5,9 +5,9 @@ name: health-logs
 version: 1
 tags: {}
 globalArguments:
-  # Placeholder log group; replace before running with SWAMP_MOCK=false.
+  # The log of the demo database that scripts/aws-demo.sh up creates.
   logGroups:
-    - /swamp/demo/app
+    - /aws/rds/instance/swamp-demo/postgresql
   region: us-east-1
   maxLogGroups: 5
   lookbackMinutes: 5

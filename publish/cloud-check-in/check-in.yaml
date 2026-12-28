@@ -1,0 +1,75 @@
+id: b40bfdb8-17c9-40e2-ae9c-60587709e70d
+name: "@ogormans/cloud-check-in"
+description: >-
+  Lists the APIs and MCP servers in an AWS account, sees which ones have an
+  owner and a purpose, compares that with the previous check, and writes the
+  page agents read before they work there. Read-only; made-up data unless
+  SWAMP_MOCK=false.
+version: 1
+inputs:
+  properties:
+    regions:
+      type: array
+      items:
+        type: string
+      default: ["us-east-1", "us-west-2", "eu-west-1"]
+      description: AWS regions to look in
+    publishTo:
+      type: string
+      default: ""
+      description: S3 address for the page, such as s3://bucket/context/page.md. Without one it stays in Swamp's data.
+    ownerTag:
+      type: string
+      default: Owner
+      description: The tag that says who owns a resource
+    purposeTag:
+      type: string
+      default: Purpose
+      description: The tag that says what a resource is for
+jobs:
+  - name: check-in
+    description: Find what exists, compare it with the previous check, and write the page
+    steps:
+      - name: find-endpoints
+        description: List and describe calls only, for every region in one method
+        task:
+          type: behavior
+          behaviorType: "@ogormans/cloud-check-in/find-endpoints"
+          behaviorName: cloud-check-in-endpoints
+          methodName: find
+          inputs:
+            regions: ${{ inputs.regions }}
+
+      - name: compare
+        description: Who has checked in, what is new and what is gone
+        dependsOn:
+          - step: find-endpoints
+            condition:
+              type: succeeded
+        task:
+          type: behavior
+          behaviorType: "@ogormans/cloud-check-in/report"
+          behaviorName: cloud-check-in-report
+          methodName: check
+          globalArgs:
+            endpointsBehavior: cloud-check-in-endpoints
+            ownerTag: ${{ inputs.ownerTag }}
+            purposeTag: ${{ inputs.purposeTag }}
+
+      - name: publish
+        description: Put the page in S3, always at the same address
+        dependsOn:
+          - step: compare
+            condition:
+              type: succeeded
+        # A truthy guard skips: there is nowhere to put the page.
+        guard: ${{ inputs.publishTo == "" }}
+        task:
+          type: behavior
+          behaviorType: "@ogormans/cloud-check-in/publish"
+          behaviorName: cloud-check-in-publish
+          methodName: publish
+          globalArgs:
+            reportBehavior: cloud-check-in-report
+          inputs:
+            to: ${{ inputs.publishTo }}

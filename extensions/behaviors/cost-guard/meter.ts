@@ -84,6 +84,8 @@ export function monthCostUsd(state: MeterState, month: string): number {
 export interface DataRecordLike {
   readonly name: string;
   readonly version: number;
+  /** "resource", "file" or "report", as swamp's catalog tags it. */
+  readonly dataType?: string;
   readonly attributes: Record<string, unknown>;
 }
 
@@ -101,6 +103,9 @@ export function sourcesFromRecords(
   const sources: UsageSource[] = [];
   const invalid: string[] = [];
   for (const rec of records) {
+    // Swamp stores its own method reports under the behavior's name on every
+    // call, even a failed one. They are not output, so they cost nothing.
+    if (rec.dataType === "report") continue;
     const key = `${behavior}/${rec.name}`;
     const fingerprint = String(rec.version);
     const raw = rec.attributes?.usage;
@@ -220,9 +225,11 @@ export function analyzeRun(
   meter: MeterConfig,
   limits: WorkflowLimits,
 ): RunAnalysis {
-  const { baselineUsd, alert } = spikeCheck(run, history, meter);
+  // Mock runs report fixture costs and bytes, so compare like with like.
+  const past = history.filter((r) => r.mocked === run.mocked);
+  const { baselineUsd, alert } = spikeCheck(run, past, meter);
   const day = run.runAt.slice(0, 10);
-  const bytesToday = bytesOnDay(history, day) + run.bytesScanned;
+  const bytesToday = bytesOnDay(past, day) + run.bytesScanned;
   const cap = limits.maxLogsBytesPerDay;
   const bytesCapExceeded = cap !== undefined && bytesToday > cap;
   const capAlert = bytesCapExceeded

@@ -26,7 +26,9 @@ const HOUR_MS = 60 * 60_000;
 const LEDGER_KEEP_MS = 25 * HOUR_MS;
 
 export const decisionName = (wf: string) => `decision-${wf}`;
-export const ledgerName = (wf: string) => `runs-${wf}`;
+/** Mock runs are free, so they get their own ledger and never use up a real run's limits. */
+export const ledgerName = (wf: string, mock: boolean) =>
+  mock ? `mock-runs-${wf}` : `runs-${wf}`;
 export const meterName = (wf: string) => `meter-${wf}`;
 
 /** Account mode: Cost Explorer + Budgets. Metered mode: meter ledgers, no AWS calls. */
@@ -69,16 +71,24 @@ async function snapshotFor(
   });
 }
 
-async function readCounters(ctx: GuardContext, workflow: string, now: Date) {
-  const ledger = parseLedger(await ctx.readResource(ledgerName(workflow)));
-  const meterState = parseMeterState(
-    await ctx.readResource(meterName(workflow)),
+async function readCounters(
+  ctx: GuardContext,
+  workflow: string,
+  now: Date,
+  mock: boolean,
+) {
+  const ledger = parseLedger(
+    await ctx.readResource(ledgerName(workflow, mock)),
   );
+  const { runs } = parseMeterState(await ctx.readResource(meterName(workflow)));
   return {
     ledger,
     runsInLastHour: countSince(ledger, now, HOUR_MS),
     runsToday: countToday(ledger, now),
-    bytesToday: bytesOnDay(meterState.runs, now.toISOString().slice(0, 10)),
+    bytesToday: bytesOnDay(
+      runs.filter((r) => r.mocked === mock),
+      now.toISOString().slice(0, 10),
+    ),
   };
 }
 
@@ -127,7 +137,7 @@ export async function preflight(args: GuardArgs, ctx: GuardContext) {
   const limits = limitsFor(cfg, workflow);
   const now = deps.now();
   const snap = await snapshotFor(ctx, cfg, deps, now);
-  const counters = await readCounters(ctx, workflow, now);
+  const counters = await readCounters(ctx, workflow, now, deps.mock);
   const result = decide({
     limits,
     budget: cfg.budget,
@@ -145,7 +155,7 @@ export async function preflight(args: GuardArgs, ctx: GuardContext) {
   if (result.decision !== "block") {
     const runs = appendLedger(counters.ledger, now, LEDGER_KEEP_MS);
     handles.push(
-      await ctx.writeResource("runLedger", ledgerName(workflow), {
+      await ctx.writeResource("runLedger", ledgerName(workflow, deps.mock), {
         workflow,
         runs,
       }),

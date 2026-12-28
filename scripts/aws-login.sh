@@ -142,7 +142,7 @@ check_admin_identity() {
   acct="$(caller_account "$(admin_profile)")" || die "could not call sts:GetCallerIdentity as $(admin_profile); run: $0 login"
   arn="$(caller_arn "$(admin_profile)")"
   [[ "$acct" == "$want" ]] || die "signed in to account $acct but expected $want; run 'aws logout --profile $(admin_profile)' and sign in to the right account"
-  [[ "$arn" != *":root" ]] || die "signed in as ROOT. Root is break-glass only (docs/aws-auth.md §3.1); sign in as the human principal"
+  [[ "$arn" != *":root" ]] || die "signed in as ROOT, which this setup never uses. In the browser, sign out of root and sign in as the IAM user. Then run: $0 login"
   if [[ "$(login_mode)" == "sso" && "$arn" != *":assumed-role/AWSReservedSSO_"* ]]; then
     die "profile $(admin_profile) is not an IAM Identity Center session ($arn)"
   fi
@@ -162,6 +162,17 @@ check_no_access_keys() { # only meaningful for iam_user mode
   esac
 }
 
+# `aws login` takes whichever console session the browser holds and switches the profile to it. If that
+# was root, end the root session on this machine and point the profile back at the human principal.
+undo_root_login() {
+  local session
+  [[ "$(caller_arn "$(admin_profile)")" == *":root" ]] || return 0
+  session="$(aws configure get role_session_name --profile "${WORKLOAD_PROFILES[0]}")"
+  aws logout --profile "$(admin_profile)" >&2 || warn "could not close the root session; run: aws logout --profile $(admin_profile)"
+  cmd_configure --account-id "$(expected_account)" --mode "$(login_mode)" --user "$session"
+  die "the browser was signed in as ROOT, so 'aws login' used that. The root session on this machine is closed again. In the browser, sign out of root and sign in as the IAM user $session. Then run: $0 login"
+}
+
 cmd_login() {
   require_aws_cli; warn_on_static_keys; expected_account >/dev/null
   if [[ "$(login_mode)" == "sso" ]]; then
@@ -170,6 +181,7 @@ cmd_login() {
   else
     info "opening the browser for console sign-in + MFA (aws login)"
     aws login --profile "$(admin_profile)"
+    undo_root_login
   fi
   check_admin_identity
   check_no_access_keys
@@ -189,6 +201,32 @@ cmd_verify() {
   [[ $failed -eq 0 ]] || die "some workload roles could not be assumed (expected before the first bootstrap apply)"
 }
 
+# Cost Anomaly Detection needs Cost Explorer, and AWS switches that on when the account's first budget is
+# created. So the first bootstrap of a new account cannot create the monitors yet. Ask the account, and
+# write down what tofu may create now. AWS also makes a per-service monitor of its own. An account may
+# have only one, so reuse it.
+write_anomaly_settings() {
+  local arn="" name="" since refusal enabled=true
+  read -r arn name < <(aws ce get-anomaly-monitors --output text \
+    --query "AnomalyMonitors[?MonitorDimension=='SERVICE'] | [0].[MonitorArn,MonitorName]" 2>/dev/null) || true
+  if [[ "$arn" != arn:* ]]; then # no monitor yet, so see whether Cost Explorer answers at all
+    since="$(date -u -v-30d +%F 2>/dev/null || date -u -d '30 days ago' +%F)" # macOS, then Linux
+    if ! refusal="$(aws ce get-cost-and-usage --time-period "Start=${since},End=$(date -u +%F)" \
+      --granularity MONTHLY --metrics UnblendedCost 2>&1 >/dev/null)"; then # costs $0.01
+      enabled=false
+      warn "leaving out Cost Anomaly Detection, because Cost Explorer is not ready: ${refusal#$'\n'}"
+      warn "that is normal in a new account. AWS switches Cost Explorer on when the first budget is created, and it can take 24 hours. Run '$0 bootstrap' again later, and before finish-bootstrap. The budgets and the kill-switch work without it"
+    fi
+  fi
+  {
+    echo "# Written by scripts/aws-login.sh bootstrap on every run. Overrides terraform.tfvars."
+    echo "enable_cost_anomaly_detection = $enabled"
+    if [[ "$arn" == arn:* && "$name" != swamp-services ]]; then
+      printf '\ncreate_service_anomaly_monitor       = false\nexisting_service_anomaly_monitor_arn = "%s"\n' "$arn"
+    fi
+  } > "$INFRA_DIR/cost-explorer.auto.tfvars"
+}
+
 cmd_bootstrap() {
   require_aws_cli; warn_on_static_keys
   command -v tofu >/dev/null || die "OpenTofu not found: brew install opentofu"
@@ -197,10 +235,11 @@ cmd_bootstrap() {
   grep -qE "^\s*account_id\s*=\s*\"$(expected_account)\"" "$INFRA_DIR/terraform.tfvars" \
     || die "infra/terraform.tfvars account_id does not match $(expected_account)"
   AWS_PROFILE="$(admin_profile)"; export AWS_PROFILE
+  write_anomaly_settings
   (cd "$INFRA_DIR" && tofu init -input=false && tofu plan -input=false -out bootstrap.tfplan)
-  confirm "Review the plan above. This applies IAM roles, budgets (with an automatic IAM-deny kill-switch), CloudTrail and anomaly monitors to account $(expected_account)." "apply"
+  confirm "Review the plan above. This applies IAM roles, budgets (with an automatic IAM-deny kill-switch), CloudTrail and cost alerts to account $(expected_account)." "apply"
   (cd "$INFRA_DIR" && tofu apply -input=false bootstrap.tfplan && rm -f bootstrap.tfplan)
-  info "applied. Now: confirm the SNS email subscription, create the FinOps agent space (docs/aws-auth.md §3.4), then run: $0 finish-bootstrap"
+  info "applied. Now: confirm the SNS email subscription, create the FinOps agent space (docs/aws-auth.md §3.4), make the real runs (scripts/aws-demo.sh), try the scheduled ones if you like (scripts/aws-fargate.sh), then run: $0 finish-bootstrap"
 }
 
 principal_kind_and_name() { # -> "role swamp-human" | "user <name>"
@@ -216,6 +255,16 @@ cmd_finish_bootstrap() {
     info "least privilege: create a narrow permission set (e.g. SwampOperator) that only allows sts:AssumeRole on role/swamp-*,"
     info "assign it to yourself, then set sso_permission_set_names = [\"SwampOperator\"] and re-apply."
     cmd_verify; return
+  fi
+  if [[ -n "$(tofu -chdir="$INFRA_DIR/demo" state list 2>/dev/null)" ]]; then
+    die "the demo targets still exist, and after this step you could not delete them. Run scripts/aws-demo.sh down first"
+  fi
+  if [[ "$(AWS_PROFILE="$(admin_profile)" tofu -chdir="$INFRA_DIR" state list 2>/dev/null)" != *aws_ce_anomaly_subscription* ]]; then
+    warn "Cost Anomaly Detection is not set up. After this step, adding it needs AdministratorAccess again. To add it first, run: $0 bootstrap"
+  fi
+  if [[ "$(aws ecs describe-clusters --clusters swamp-fargate --profile "$(admin_profile)" --region "$REGION" \
+    --query 'clusters[0].status' --output text 2>/dev/null)" == ACTIVE ]]; then
+    warn "the Fargate stack stays, and its scheduled audit keeps running. After this step, changing or deleting it needs AdministratorAccess again. To delete it first, run: scripts/aws-fargate.sh down"
   fi
   local policy kind name admin="arn:aws:iam::aws:policy/AdministratorAccess"
   policy="$(cd "$INFRA_DIR" && AWS_PROFILE="$(admin_profile)" tofu output -raw human_policy_arn)" || die "no human_policy_arn output; run bootstrap first"

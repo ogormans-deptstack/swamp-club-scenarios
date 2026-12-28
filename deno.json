@@ -1,9 +1,9 @@
 {
   "tasks": {
-    "test": "deno test --allow-env --allow-read --allow-write=/tmp --allow-net=localhost extensions/",
+    "test": "deno test --allow-env --allow-read --allow-write=/tmp --allow-net=localhost extensions/ scripts/",
     "coverage": "rm -rf cov && deno test --allow-env --allow-read --allow-write=/tmp --allow-net=localhost --coverage=cov extensions/ && deno coverage cov --exclude=_test.ts",
-    "check": "deno check extensions/**/*.ts",
-    "lint": "deno lint extensions/ && deno fmt --check extensions/"
+    "check": "deno check extensions/**/*.ts scripts/*.ts",
+    "lint": "deno lint extensions/ scripts/ && deno fmt --check extensions/ scripts/"
   },
   "imports": {
     "zod": "npm:zod@4.1.12",

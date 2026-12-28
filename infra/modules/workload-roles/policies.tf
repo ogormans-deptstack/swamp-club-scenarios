@@ -18,6 +18,36 @@ data "aws_iam_policy_document" "audit" {
     actions   = ["route53:List*", "route53:Get*"]
     resources = ["*"]
   }
+
+  # For environment-check-in (docs/check-in.md): that an API or MCP server
+  # exists, its address and its tags. Not what is inside it.
+  statement {
+    sid = "EndpointInventory"
+    actions = [
+      "appsync:GetApi",
+      "appsync:ListApis",
+      "appsync:ListGraphqlApis",
+      "bedrock-agentcore:GetGateway",
+      "bedrock-agentcore:ListAgentRuntimes",
+      "bedrock-agentcore:ListGateways",
+      "bedrock-agentcore:ListTagsForResource",
+      "elasticloadbalancing:DescribeLoadBalancers",
+      "elasticloadbalancing:DescribeTags",
+      "lambda:ListFunctions",
+      "lambda:ListFunctionUrlConfigs",
+      "lambda:ListTags",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ApiInventory"
+    actions = ["apigateway:GET"]
+    resources = [
+      "arn:${local.partition}:apigateway:*::/apis",
+      "arn:${local.partition}:apigateway:*::/restapis",
+    ]
+  }
 }
 
 data "aws_iam_policy_document" "rotation" {

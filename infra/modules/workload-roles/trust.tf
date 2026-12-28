@@ -14,6 +14,9 @@
 #     Identity Center username (email), so CloudTrail attribution is preserved.
 #
 # CI statement: GitHub OIDC tokens from refs/heads/main of var.github_repo only.
+#
+# ECS statement: tasks in this account, for example the scheduled audit in
+# infra/fargate. Starting a task with a role also needs iam:PassRole on it.
 
 locals {
   saml_conditions = [
@@ -92,6 +95,33 @@ data "aws_iam_policy_document" "trust" {
         test     = "StringEquals"
         variable = "token.actions.githubusercontent.com:sub"
         values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = contains(var.ecs_trusted_roles, each.key) ? [1] : []
+    content {
+      sid     = "EcsTasks"
+      effect  = "Allow"
+      actions = ["sts:AssumeRole"]
+
+      principals {
+        type        = "Service"
+        identifiers = ["ecs-tasks.amazonaws.com"]
+      }
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceAccount"
+        values   = [var.account_id]
+      }
+
+      # ECS cannot match a single cluster here, only the whole account.
+      condition {
+        test     = "ArnLike"
+        variable = "aws:SourceArn"
+        values   = ["arn:${local.partition}:ecs:*:${var.account_id}:*"]
       }
     }
   }

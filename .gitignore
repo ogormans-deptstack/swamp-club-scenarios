@@ -15,7 +15,12 @@
 
 # local
 cov/
+dist/
+egm_lite_*.md
 *.tfstate*
+*.tfplan
 .terraform/
 *.tfvars
 !*.tfvars.example
+infra/demo/*.pem
+infra/fargate/source.tgz

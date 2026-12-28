@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/checkin/publish'
+typeVersion: 2026.12.23.1
+id: ffda54be-2ed5-467f-a07e-c6aaf6ae316b
+name: checkin-publish
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

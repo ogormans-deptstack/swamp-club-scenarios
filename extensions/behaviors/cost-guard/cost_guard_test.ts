@@ -62,7 +62,7 @@ Deno.test("preflight: allow writes decision, cache and ledger", async () => {
   assertEquals(d.forecastUsd, 30);
   assertEquals(d.costDataSource, "live");
   assertExists(h.latest("cost-snapshot"));
-  assertEquals((h.latest("runs-wf-a").runs as string[]).length, 1);
+  assertEquals((h.latest("mock-runs-wf-a").runs as string[]).length, 1);
 });
 
 Deno.test("preflight: cache hit makes 0 Cost Explorer calls within 1h, refetches after", async () => {
@@ -98,7 +98,7 @@ Deno.test("preflight: fails closed on Cost Explorer error with no cache", async 
   assertEquals(d.costDataSource, "unavailable");
   assertEquals(d.costDataError, "AccessDenied");
   assertEquals(
-    h.latest("runs-wf-a"),
+    h.latest("mock-runs-wf-a"),
     undefined,
     "blocked runs are not admitted to the ledger",
   );
@@ -131,6 +131,24 @@ Deno.test("preflight: runs-per-hour limit blocks the 5th run in an hour", async 
     h.context,
   );
   assertEquals(h.latest("decision-wf-a").runsInLastHour, 2, "window slides");
+});
+
+Deno.test("preflight: mock runs never use up a real run's limits", async () => {
+  const h = harness();
+  const { client } = counting();
+  const run = (m: number, mock: boolean) =>
+    preflight(
+      { workflow: "wf-a", _deps: { ...deps(minutes(m), client), mock } },
+      h.context,
+    );
+  for (const m of [0, 1, 2, 3]) await run(m, true);
+  await run(4, true);
+  assertEquals(h.latest("decision-wf-a").decision, "block", "mock limit used");
+  await run(5, false);
+  const d = h.latest("decision-wf-a");
+  assertEquals(d.decision, "allow");
+  assertEquals(d.runsInLastHour, 0);
+  assertEquals((h.latest("runs-wf-a").runs as string[]).length, 1);
 });
 
 Deno.test("preflight: invalid config is rejected (step fails => workflow fails closed)", async () => {

@@ -297,6 +297,21 @@ Deno.test("mockWorld is a process-wide singleton and seeding is idempotent", () 
   }
 });
 
+Deno.test("mockWorld: environments with their own admin passwords share one process", async () => {
+  resetMockWorld();
+  try {
+    const w = mockWorld();
+    for (const env of ["staging", "production"]) {
+      const admin = { username: "admin", password: `admin-${env}` };
+      w.seed(`swamp/${env}`, "app", admin);
+      await w.db.setPassword(target, admin, "app", `new-${env}`);
+    }
+    assertEquals(w.db.passwordOf("app"), "new-production");
+  } finally {
+    resetMockWorld();
+  }
+});
+
 Deno.test("real-mode resolution builds SDK/driver adapters without any network I/O", async () => {
   const { resolveDb, resolveStore } = await import("./deps.ts");
   const g = {

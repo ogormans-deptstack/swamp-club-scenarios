@@ -85,6 +85,59 @@ Deno.test("sourcesFromRecords: reads usage, flags invalid usage, uses externalUs
   assertFalse(ext.sources[0].usage.mocked);
 });
 
+/** What swamp itself writes under a behavior's name on every method call. */
+const METHOD_REPORTS = [
+  {
+    name: "report-swamp-method-summary",
+    version: 1,
+    dataType: "report",
+    attributes: {},
+  },
+  {
+    name: "report-swamp-method-summary-json",
+    version: 1,
+    dataType: "report",
+    attributes: {},
+  },
+];
+const EXTERNAL = { "ce:GetCostAndUsage": 1 };
+
+Deno.test("sourcesFromRecords: swamp's own method reports are not billable calls", () => {
+  const failed = sourcesFromRecords("cost-explorer", METHOD_REPORTS, EXTERNAL);
+  assertEquals(failed.sources, [], "a failed call writes only reports");
+  const drivers = {
+    name: "cost-drivers",
+    version: 1,
+    dataType: "resource",
+    attributes: { drivers: [] },
+  };
+  const succeeded = sourcesFromRecords(
+    "cost-explorer",
+    [...METHOD_REPORTS, drivers],
+    EXTERNAL,
+  );
+  assertEquals(
+    succeeded.sources.map((s) => s.key),
+    ["cost-explorer/cost-drivers"],
+    "one successful call is charged once",
+  );
+});
+
+Deno.test("collectUsage: a mock run whose cost-explorer call failed stays mocked", () => {
+  const summary = {
+    name: "finops-summary",
+    version: 1,
+    attributes: usage({ "ce:GetAnomalies": 1 }),
+  };
+  const sources = [
+    ...sourcesFromRecords("finops-report", [summary], undefined).sources,
+    ...sourcesFromRecords("cost-explorer", METHOD_REPORTS, EXTERNAL).sources,
+  ];
+  const total = collectUsage(sources, {});
+  assertEquals(total.usage.apiCalls, { "ce:GetAnomalies": 1 });
+  assert(total.usage.mocked, "a mocked run never counts as metered spend");
+});
+
 Deno.test("collectUsage: counts only versions not seen before", () => {
   const { sources } = sourcesFromRecords("beh-one", [
     {
@@ -172,6 +225,22 @@ Deno.test("analyzeRun: daily bytes cap exceeded alerts", () => {
       limitsFor(cfg, "wf-daily"),
     ).bytesCapExceeded,
   );
+});
+
+Deno.test("analyzeRun: mock runs are no baseline for a real run, and use none of its bytes", () => {
+  const mock = (bytes: number): RunRecord => ({
+    ...run(0, "2026-12-20T01:00:00.000Z", bytes),
+    mocked: true,
+  });
+  const out = analyzeRun(
+    run(0.02, NOW.toISOString(), 500),
+    [mock(600), mock(600), mock(600)],
+    cfg.meter,
+    limitsFor(cfg, "wf-a"),
+  );
+  assertEquals(out.baselineUsd, null);
+  assertEquals(out.bytesToday, 500);
+  assertEquals(out.alerts, []);
 });
 
 Deno.test("bytesOnDay sums the UTC day only", () => {

@@ -41,6 +41,10 @@ Secret handling:
 
 ## One-time setup
 
+For a throwaway staging target in the trial account, `scripts/aws-demo.sh up`
+does all of this for you ([aws-auth.md §3.5](../aws-auth.md)). For your own
+database:
+
 1. Store secrets in a vault. These commands use `default`; use a separate vault
    if you prefer.
 
@@ -49,7 +53,13 @@ Secret handling:
    swamp vault put default SLACK_WEBHOOK_URL      # https://hooks.slack.com/...
    ```
 
-2. Create the six instances. The names are fixed by the workflow.
+   `RDS_ADMIN_PASSWORD` is for staging. The other environments have their own:
+   `RDS_ADMIN_PASSWORD_DEVELOPMENT` and `RDS_ADMIN_PASSWORD_PRODUCTION`.
+
+2. Create the six instances. The workflow picks them by `environment`: staging
+   uses the names below, development and production use `<name>-<environment>`.
+   `scripts/create-instances.sh` creates those two sets with placeholder targets
+   and mock-only passwords. Replace both before running with `SWAMP_MOCK=false`.
 
    ```bash
    swamp behavior create @swamp-club-scenarios/rotation/generate-secret    rotation-secret
@@ -60,8 +70,8 @@ Secret handling:
    swamp behavior create @swamp-club-scenarios/rotation/notify-slack       rotation-notify
    ```
 
-3. Set the global arguments. Every instance must use the same `secretId`,
-   `environment` and `dbUser`.
+3. Set the global arguments. Every instance in a set must use the same
+   `secretId`, `environment` and `dbUser`.
 
    | Instance | Global arguments |
    | -------- | ---------------- |
@@ -98,6 +108,8 @@ Secret handling:
    the machine that runs swamp and set `sslRootCertPath` to that file on
    `rotation-db`, `rotation-rollback` and `rotation-test`. Without it,
    `verify-full` uses the system trust store and RDS connections fail.
+   The committed staging instances take `dbHost` and `sslRootCertPath` from
+   `SWAMP_DEMO_DB_HOST` and `SWAMP_RDS_CA_BUNDLE` when those are set.
 
 4. The secret must already exist. It must be JSON `{"username": "...", "password": "..."}`,
    its current value must be the live password, and `username` must equal `dbUser`.
@@ -113,7 +125,9 @@ Secret handling:
 
 ```bash
 swamp workflow run credential-rotation --input environment=staging                   # mock (default)
-SWAMP_MOCK=false swamp workflow run credential-rotation --input environment=staging  # real
+scripts/aws-demo.sh run rotation                                                     # real, against the demo database
+SWAMP_MOCK=false AWS_PROFILE=swamp-rotation \
+  swamp workflow run credential-rotation --input environment=staging                 # real, your own targets
 ```
 
 Production:

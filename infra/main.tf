@@ -31,9 +31,18 @@ module "workload_roles" {
   github_oidc_provider_arn  = module.github_oidc.provider_arn
   github_repo               = var.github_repo
   ci_trusted_roles          = var.ci_trusted_roles
+  ecs_trusted_roles         = var.ecs_trusted_roles
   log_group_arns            = var.log_group_arns
   secrets_kms_key_arns      = var.secrets_kms_key_arns
   finops_agent_read_actions = var.finops_agent_read_actions
+}
+
+module "tofu_state_bucket" {
+  source = "./modules/private-bucket"
+  count  = var.create_tofu_state_bucket ? 1 : 0
+
+  name                              = "swamp-tofu-state-${var.account_id}"
+  noncurrent_version_retention_days = 90
 }
 
 module "cost_controls" {
@@ -51,6 +60,7 @@ module "cost_controls" {
   killswitch_role_arns                 = values(module.workload_roles.role_arns)
   managed_tag_key                      = local.managed_tag_key
   managed_tag_value                    = local.managed_tag_value
+  enable_cost_anomaly_detection        = var.enable_cost_anomaly_detection
   create_service_anomaly_monitor       = var.create_service_anomaly_monitor
   existing_service_anomaly_monitor_arn = var.existing_service_anomaly_monitor_arn
   activate_cost_allocation_tag         = var.activate_cost_allocation_tag

@@ -5,17 +5,17 @@ name: rotation-db
 version: 1
 tags: {}
 globalArguments:
-  # Staging placeholders; real values go here before running with SWAMP_MOCK=false.
+  # Real runs get dbHost and sslRootCertPath from the environment (scripts/aws-demo.sh sets
+  # both), so no real hostname is committed. Mock runs use the placeholders.
   secretId: swamp/staging/app-db
   environment: staging
   dbUser: app_user
   region: us-east-1
-  dbHost: app-db.staging.internal
+  dbHost: '${{ "SWAMP_DEMO_DB_HOST" in env ? env.SWAMP_DEMO_DB_HOST : "app-db.staging.internal" }}'
   dbName: app
   dbPort: 5432
   sslMode: verify-full
-  # Before SWAMP_MOCK=false: download https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem and set
-  # sslRootCertPath: /absolute/path/global-bundle.pem
+  sslRootCertPath: '${{ "SWAMP_RDS_CA_BUNDLE" in env ? env.SWAMP_RDS_CA_BUNDLE : "not-read-in-mock-mode" }}'
   adminUser: swamp_rotator
   adminPassword: ${{ vault.get(default, RDS_ADMIN_PASSWORD) }}
 methods: {}

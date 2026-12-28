@@ -191,7 +191,7 @@
             <div class="metric">
                 <div class="metric-item">
                     <div class="metric-label">Test Coverage</div>
-                    <div class="metric-value">224 ✅</div>
+                    <div class="metric-value">265 ✅</div>
                 </div>
                 <div class="metric-item">
                     <div class="metric-label">Behaviors</div>
@@ -404,7 +404,7 @@
                 
                 <div class="success">
                     <strong>✅ Already committed & tested in mock mode:</strong><br>
-                    224 tests passing · lint/fmt/check clean · audit summary correct · rotation staging safe · health dedup working · cost-guard blocks when over-budget
+                    265 tests passing · lint/fmt/check clean · audit summary correct · rotation staging safe · health dedup working · cost-guard blocks when over-budget
                 </div>
                 
                 <h4 style="margin-top: 1.5rem;">TODOs to fill before testing</h4>
@@ -474,14 +474,37 @@
                         <ul style="margin-top: 0.5rem;">
                             <li>Some paid features may be refused. If so, check <strong>AWS Billing → Free plan</strong> page.</li>
                             <li>All Swamp-critical resources (IAM roles, Budgets, Logs) should succeed.</li>
+                            <li>The first run leaves out Cost Anomaly Detection, because a new account's Cost Explorer needs up to 24 hours to come on. Run <code>bootstrap</code> again later, and before Phase 5.</li>
                         </ul>
                     </li>
                 </ol>
-                <p style="margin-top: 1rem; color: #666;"><em>Time: ~2 min (apply) | What it creates: IAM roles, Budgets with kill-switch, Cost Anomaly Detection, CloudTrail, SNS alerts, SSH config.</em></p>
+                <p style="margin-top: 1rem; color: #666;"><em>Time: ~2 min (apply) | What it creates: IAM roles, Budgets with kill-switch, Cost Anomaly Detection (on the second run), CloudTrail, SNS alerts, SSH config.</em></p>
             </div>
             
             <div class="phase active">
-                <h4>Phase 4: Detach Temporary Admin Access</h4>
+                <h4>Phase 4: Validation Runs (read-only first)</h4>
+                <ol>
+                    <li><strong>Mock mode:</strong> everything already passes (265 tests ✅)
+                        <div class="code-block">SWAMP_MOCK=true swamp workflow run cloud-resource-audit
+SWAMP_MOCK=true swamp workflow run health-check-and-alert
+# cost-guard preflight will block if spend forecast is high</div>
+                    </li>
+                    <li><strong>Real AWS (read-only):</strong> after user approval
+                        <div class="code-block">scripts/aws-demo.sh run audit    # real EC2 instances, Route53 zones, tags
+scripts/aws-demo.sh run finops   # real cost data</div>
+                    </li>
+                    <li><strong>Real AWS (health and rotation):</strong> against a throwaway database
+                        <div class="code-block">scripts/aws-demo.sh up           # shows the plan, asks before creating
+scripts/aws-demo.sh run health
+scripts/aws-demo.sh run rotation # really changes the demo database password
+scripts/aws-demo.sh down         # deletes it all again</div>
+                    </li>
+                </ol>
+                <p style="margin-top: 1rem; color: #666;"><em>Why before Phase 5: creating and deleting the database needs the temporary admin access. It costs about $0.60 a day, so run <code>down</code> when you stop.</em></p>
+            </div>
+
+            <div class="phase active">
+                <h4>Phase 5: Detach Temporary Admin Access</h4>
                 <ol>
                     <li>Run finish-bootstrap:
                         <div class="code-block">scripts/aws-login.sh finish-bootstrap</div>
@@ -490,26 +513,6 @@
                     <li>Your IAM user now has only the minimum needed policies (read-only audit, rotation with Secrets Manager, etc.)</li>
                 </ol>
                 <p style="margin-top: 1rem; color: #666;"><em>Time: ~30 sec | Why: Least-privilege principle. Admin is temporary (bootstrap only); day-to-day access is narrow.</em></p>
-            </div>
-            
-            <div class="phase active">
-                <h4>Phase 5: Validation Runs (read-only first)</h4>
-                <ol>
-                    <li><strong>Mock mode:</strong> everything already passes (224 tests ✅)
-                        <div class="code-block">SWAMP_MOCK=true swamp workflow run cloud-resource-audit
-SWAMP_MOCK=true swamp workflow run health-check-and-alert
-# cost-guard preflight will block if spend forecast is high</div>
-                    </li>
-                    <li><strong>Real AWS (read-only):</strong> after user approval
-                        <div class="code-block">AWS_PROFILE=swamp-audit-ro SWAMP_MOCK=false swamp workflow run cloud-resource-audit
-# Should list real EC2 instances, Route53 zones, check tags</div>
-                    </li>
-                    <li><strong>Real AWS (rotation):</strong> only after thorough validation + user explicit approval
-                        <div class="code-block">AWS_PROFILE=swamp-rotation SWAMP_MOCK=false swamp workflow run credential-rotation
-# CAUTION: This actually rotates database passwords</div>
-                    </li>
-                </ol>
-                <p style="margin-top: 1rem; color: #666;"><em>Time: ~1 min per workflow | Before rotation: set `sslRootCertPath` to RDS CA bundle if real DBs are used.</em></p>
             </div>
         </div>
 
@@ -689,12 +692,12 @@ SWAMP_MOCK=true swamp workflow run health-check-and-alert
                 <tr>
                     <td><strong>Status & remaining work</strong></td>
                     <td><code>docs/HANDOFF.md</code></td>
-                    <td>Current status (224 tests ✅), what's left before rotation in prod</td>
+                    <td>Current status (265 tests ✅), what's left before rotation in prod</td>
                 </tr>
                 <tr>
                     <td><strong>Test locally</strong></td>
                     <td><code>deno task test</code></td>
-                    <td>Run all 224 tests (audit, rotation, health, cost-guard, shared)</td>
+                    <td>Run all 265 tests (audit, rotation, health, cost-guard, shared)</td>
                 </tr>
                 <tr>
                     <td><strong>Mock-mode workflows</strong></td>
@@ -709,7 +712,7 @@ SWAMP_MOCK=true swamp workflow run health-check-and-alert
                 <tr>
                     <td><strong>Credentials</strong></td>
                     <td>Swamp vault keys</td>
-                    <td><code>HEALTH_DB_PRIMARY_URL</code>, <code>RDS_ADMIN_PASSWORD</code> (mock values for now)</td>
+                    <td><code>HEALTH_DB_PRIMARY_URL</code>, <code>RDS_ADMIN_PASSWORD</code>, <code>RDS_ADMIN_PASSWORD_DEVELOPMENT</code>, <code>RDS_ADMIN_PASSWORD_PRODUCTION</code> (mock values for now)</td>
                 </tr>
                 <tr>
                     <td><strong>Scaling reference</strong></td>
@@ -731,7 +734,7 @@ SWAMP_MOCK=true swamp workflow run health-check-and-alert
             </ol>
             
             <p style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #e5e7eb;">
-                <strong>Resources:</strong> Swamp CLI docs at <code>swamp help</code> · AWS docs at <code>docs/aws-auth.md</code> · Behavior tests at <code>extensions/behaviors/*/</code> · 224 unit tests available.
+                <strong>Resources:</strong> Swamp CLI docs at <code>swamp help</code> · AWS docs at <code>docs/aws-auth.md</code> · Behavior tests at <code>extensions/behaviors/*/</code> · 265 unit tests available.
             </p>
             
             <p style="margin-top: 1rem; color: #999; font-size: 0.85rem;">

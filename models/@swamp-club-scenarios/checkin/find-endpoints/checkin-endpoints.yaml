@@ -1,0 +1,8 @@
+type: '@swamp-club-scenarios/checkin/find-endpoints'
+typeVersion: 2026.12.23.1
+id: fed8af3e-d291-493a-b29b-e0fc9cf85df2
+name: checkin-endpoints
+version: 1
+tags: {}
+globalArguments: {}
+methods: {}

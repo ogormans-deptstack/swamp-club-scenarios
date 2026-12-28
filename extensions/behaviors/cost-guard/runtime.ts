@@ -25,6 +25,7 @@ export interface DataRecord {
   readonly name: string;
   readonly version: number;
   readonly specName?: string;
+  readonly dataType?: string;
   readonly attributes: Record<string, unknown>;
 }
 

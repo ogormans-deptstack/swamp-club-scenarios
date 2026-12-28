@@ -10,6 +10,17 @@ trigger:
   # Every 15 min = 4 runs/h, well under the cost-guard limit of 12/h and the
   # 1 GiB/day Logs Insights cap. credential-rotation is deliberately manual.
   schedule: "*/15 * * * *"
+  timezone: UTC
+inputs:
+  properties:
+    mockScenario:
+      type: string
+      enum: ["healthy", "lagging", "degraded", "outage"]
+      default: healthy
+      description: >-
+        For demos in mock mode. The fixtures end the run at LOW, MEDIUM, HIGH or
+        CRITICAL. healthy uses the health-* instances, the others use
+        health-*-<scenario> (scripts/create-instances.sh).
 jobs:
   - name: cost-guard
     description: Pre-flight spend check. Writes decision allow / throttle / block.
@@ -47,14 +58,16 @@ jobs:
         guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "block" }}
         task:
           type: behavior
-          behavior: health-http
+          behavior: >-
+            ${{ inputs.mockScenario == "healthy" ? "health-http" : "health-http-" + inputs.mockScenario }}
           methodName: check
       - name: check-db
         description: Fan-out PostgreSQL connectivity + replication lag
         guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "block" }}
         task:
           type: behavior
-          behavior: health-db
+          behavior: >-
+            ${{ inputs.mockScenario == "healthy" ? "health-db" : "health-db-" + inputs.mockScenario }}
           methodName: check
       - name: check-logs
         description: >-
@@ -64,7 +77,8 @@ jobs:
         allowFailure: true
         task:
           type: behavior
-          behavior: health-logs
+          behavior: >-
+            ${{ inputs.mockScenario == "healthy" ? "health-logs" : "health-logs-" + inputs.mockScenario }}
           methodName: check
 
   - name: analyze
@@ -82,7 +96,8 @@ jobs:
         guard: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "block" }}
         task:
           type: behavior
-          behavior: health-correlate
+          behavior: >-
+            ${{ inputs.mockScenario == "healthy" ? "health-correlate" : "health-correlate-" + inputs.mockScenario }}
           methodName: evaluate
           inputs:
             includeLogs: ${{ data.latest("cost-guard", "decision-health-check-and-alert").attributes.decision == "allow" }}

@@ -31,6 +31,40 @@ Deno.test("config: the repo's cost-limits.yaml validates", async () => {
   assert(cfg.budget.hardCapMtdUsd < cfg.budget.monthlyUsd);
 });
 
+/** Instances a run can pick by input: `<base><variant>`. */
+const INSTANCE_SETS = [
+  {
+    workflow: "credential-rotation",
+    bases: [
+      "rotation-secret",
+      "rotation-db",
+      "rotation-config",
+      "rotation-test",
+      "rotation-rollback",
+      "rotation-notify",
+    ],
+    variants: ["", "-development", "-production"],
+  },
+  {
+    workflow: "health-check-and-alert",
+    bases: ["health-http", "health-db", "health-logs", "health-correlate"],
+    variants: ["", "-lagging", "-degraded", "-outage"],
+  },
+];
+
+Deno.test("config: the meter covers every instance a run can pick by input", async () => {
+  const cfg = parseCostLimits(await Deno.readTextFile(REPO_CONFIG));
+  for (const { workflow, bases, variants } of INSTANCE_SETS) {
+    const metered = cfg.workflows[workflow].behaviors;
+    for (const base of bases) {
+      for (const variant of variants) {
+        const name = `${base}${variant}`;
+        assert(metered.includes(name), `${workflow} does not meter ${name}`);
+      }
+    }
+  }
+});
+
 Deno.test("config: budget.source defaults to account (backward compatible)", () => {
   assertEquals(parseCostLimits(VALID_CONFIG_YAML).budget.source, "account");
 });
