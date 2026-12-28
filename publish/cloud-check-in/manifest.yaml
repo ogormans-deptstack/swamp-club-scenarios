@@ -1,6 +1,6 @@
 manifestVersion: 1
 name: "@ogormans/cloud-check-in"
-version: "2026.12.28.1"
+version: "2026.12.28.2"
 license: MIT
 description: |
   Lists the APIs and MCP servers in an AWS account and writes one page about
@@ -16,13 +16,15 @@ description: |
   swamp workflow run @ogormans/cloud-check-in
   ```
 releaseNotes: |
-  The new name of `@ogormans/environment-check-in`, which leaves room for other
-  clouds. For now it covers AWS, and does the same as version 2026.12.27.2 of
-  the old one.
+  A check now makes at most 5 calls a second to each AWS service in a region.
+  Until now, a check of an account with many Lambda functions could use up the
+  15 calls a second that AWS allows to Lambda, and everything else in the
+  account shares those. It finds the same things as before. The log also says
+  how many calls a check made.
 
-  If you used the old one: the behaviors have new names too, so both work side
-  by side in one repo. Saved checks stay with the old one, so the first check
-  here has nothing to compare with.
+  This is the new name of `@ogormans/environment-check-in`. Both work side by
+  side in one repo. Saved checks stay with the old one, so the first check here
+  has nothing to compare with.
 repository: https://github.com/ogormans-deptstack/swamp-club-scenarios
 minSwampVersion: "20261219.212937.0"
 labels:

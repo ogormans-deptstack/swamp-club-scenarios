@@ -1,6 +1,7 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import type { AwsPort } from "./aws_port.ts";
 import { behavior, findEndpoints } from "./find_endpoints.ts";
+import type { Clock } from "./pace.ts";
 import { SERVICE_NAMES } from "./types.ts";
 
 const LAMBDA = "arn:aws:lambda:eu-west-1:111122223333:function:docs";
@@ -35,8 +36,11 @@ const denied = () =>
     Object.assign(new Error("not authorized"), { name: "AccessDenied" }),
   );
 
+/** Nobody has to wait in a test. */
+const instantly: Clock = { now: () => 0, wait: () => Promise.resolve() };
+
 const find = (port: Partial<AwsPort>, regions = ["eu-west-1"]) =>
-  findEndpoints(regions, () => ({ ...EMPTY, ...port }));
+  findEndpoints(regions, () => ({ ...EMPTY, ...port }), instantly);
 
 Deno.test("HTTP APIs: every page, with address, date and tags", async () => {
   const { endpoints, usage } = await find({
@@ -413,6 +417,29 @@ Deno.test("a repeated page token becomes a gap, not an endless loop", async () =
     functions: () => Promise.resolve({ items: [], next: "same" }),
   });
   assertStringIncludes(gaps[0].reason, "pagination did not terminate");
+});
+
+Deno.test("every call waits its turn, per AWS service and region", async () => {
+  const waits: number[] = [];
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    FunctionName: `function-${i}`,
+  }));
+  const { usage } = await findEndpoints(
+    ["eu-west-1", "us-east-1"],
+    () => ({ ...EMPTY, functions: () => Promise.resolve({ items }) }),
+    {
+      now: () => 0,
+      wait: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    },
+  );
+  const calls = Object.values(usage.apiCalls).reduce((a, b) => a + b, 0);
+  // Five AWS services in two regions: only the first call to each doesn't wait.
+  assertEquals(waits.length, calls - 5 * 2);
+  // Lambda gets 11 calls in each region, a fifth of a second apart.
+  assertEquals(Math.max(...waits), 2000);
 });
 
 Deno.test("mock mode calls nothing and keeps to the regions asked for", async () => {

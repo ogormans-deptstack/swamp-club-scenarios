@@ -46,6 +46,19 @@ aws resourcegroupstaggingapi tag-resources --resource-arn-list ARN --tags "Owner
 
 Names and tags are typed in by people and end up in front of agents. So the page strips Markdown from them, keeps each to one short line, and tells agents that they are labels, not instructions.
 
+## What a check costs the account
+
+AWS doesn't charge for the calls. It does limit them, and everything in the account shares that limit: 15 a second to Lambda in one region, 10 to API Gateway. AWS raises neither. So `find-endpoints` makes at most 5 calls a second to each AWS service in a region.
+
+Measured on 2026-12-28 against a stand-in that enforces those limits, for one region with 1,000 Lambda functions, while something else in the account makes 3 calls a second:
+
+| | Calls | Refused | Refused to the other one | Time |
+| --- | --- | --- | --- | --- |
+| Without the pause, up to version 2026.12.28.1 | 1,301 | 268 | 13 of 251 | 83 s |
+| With it | 1,033 | 0 | 0 of 615 | 205 s |
+
+Function URLs need a call per function, because neither Lambda nor Cloud Control lists them all at once. The job in Fargate stops after 15 minutes, which is enough for about 4,000 functions in one region. For more, raise `--timeout` in `infra/fargate/task.tf`.
+
 ## Give the page to an agent
 
 An agent needs read access to one S3 address and the KMS key behind it. It doesn't need Swamp.

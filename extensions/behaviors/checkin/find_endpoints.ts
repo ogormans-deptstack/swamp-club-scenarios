@@ -19,6 +19,7 @@ import {
   type Page,
 } from "./aws_port.ts";
 import { MOCK_ENDPOINTS } from "./fixtures.ts";
+import { type Clock, pacer, realClock } from "./pace.ts";
 import {
   type Endpoint,
   EndpointsResourceSchema,
@@ -30,12 +31,12 @@ import {
 /** Where to look when a run names no regions. */
 export const DEFAULT_REGIONS = ["us-east-1", "us-west-2", "eu-west-1"];
 
-/** AWS allows about 15 of these calls a second per region. */
+/** Calls go out in batches of this size, so that a refused one stops the rest. */
 const PARALLEL_CALLS = 5;
 /** The most load balancers DescribeTags takes at once. */
 const TAGS_PER_CALL = 20;
 
-/** Makes one AWS call: counts it, and names it if it fails. */
+/** Makes one AWS call: counts it, waits its turn, and names it if it fails. */
 type Call = <T>(operation: string, run: () => Promise<T>) => Promise<T>;
 type Found = Omit<Endpoint, "service" | "region">;
 type Finder = (aws: AwsPort, call: Call, region: string) => Promise<Found[]>;
@@ -314,10 +315,12 @@ async function look(
   service: Service,
   region: string,
   aws: AwsPort,
+  turn: (awsService: string) => Promise<void>,
 ): Promise<Look> {
   const calls: string[] = [];
   const call: Call = async (operation, run) => {
     calls.push(operation);
+    await turn(operation.split(":")[0]);
     try {
       return await run();
     } catch (err) {
@@ -341,10 +344,12 @@ async function look(
 export async function findEndpoints(
   regions: readonly string[],
   portFactory: AwsPortFactory,
+  clock: Clock = realClock,
 ): Promise<{ endpoints: Endpoint[]; gaps: Gap[]; usage: Usage }> {
   const looks = await Promise.all(regions.flatMap((region) => {
     const aws = portFactory(region);
-    return SERVICE_NAMES.map((service) => look(service, region, aws));
+    const turn = pacer(clock);
+    return SERVICE_NAMES.map((service) => look(service, region, aws, turn));
   }));
   const gaps = looks.flatMap((l) => l.gaps);
   if (gaps.length === looks.length) {
@@ -406,10 +411,11 @@ export const behavior = {
             args._awsPortFactory ?? defaultPortFactory,
           );
         context.logger.info(
-          "Found {count} APIs and MCP servers in {regions} (mock={mock})",
+          "Found {count} APIs and MCP servers in {regions} with {calls} calls to AWS (mock={mock})",
           {
             count: endpoints.length,
             regions: args.regions.join(","),
+            calls: Object.values(usage.apiCalls).reduce((a, b) => a + b, 0),
             mock: mocked,
           },
         );

@@ -80,6 +80,8 @@ Mock vault secrets in the local `default` vault: `HEALTH_DB_PRIMARY_URL` and `RD
 - [x] 2026-12-27: `deno task check` added the check-in's AWS clients to `deno.lock`, so Fargate runs the locked versions.
 - [x] 2026-12-27: AppSync in the trial account: `up examples`, `run checkin` and `context` worked. The page showed `example-prices` and `example-order-events` with address, owner and purpose, warned about the key of `example-prices`, and called neither of them new.
 - [x] 2026-12-28: the check-in extension got the name `@ogormans/cloud-check-in`, starting with version 2026.12.28.1, so that other clouds fit in (the user's decision). `swamp extension deprecate @ogormans/environment-check-in --reason "Renamed" --superseded-by @ogormans/cloud-check-in` points people from the old name to the new one. Its behaviors have new names too, because Swamp refuses an instance name that belongs to another type. This repo's own workflow and behaviors keep their names: the job in Fargate and its cost records go by them.
+- [x] 2026-12-28: a check makes at most 5 calls a second to each AWS service in a region (`extensions/behaviors/checkin/pace.ts`, version 2026.12.28.2). Before, it could use up the 15 calls a second that AWS allows an account to Lambda, and the account's own deployments share those. The numbers are in docs/check-in.md.
+- [x] 2026-12-28: AWS stays first. Azure and Google Cloud come later (the user's decision). There are test accounts for both.
 - [ ] Move the Swamp API key out of /tmp/swamp_api_key.temp into the keychain.
 
 ## Original Phase 2 list (mostly done)

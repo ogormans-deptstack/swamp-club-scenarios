@@ -64,6 +64,14 @@ The profile or role needs these permissions. For `publishTo` it also needs `s3:P
 }
 ```
 
+## What a check costs the account
+
+AWS doesn't charge for these calls. It does limit how many an account can make per second, and everything in the account shares that limit, deployments included. So a check makes at most 5 calls a second to each AWS service in a region. For Lambda, AWS allows 15.
+
+A check takes about 10 calls per region, and one more for every Lambda function, because AWS has no list of function URLs. That is about three and a half minutes for 1,000 functions. AgentCore gateways and runtimes and AppSync Event APIs take one or two calls each. The log says how many calls a check made.
+
+If the account records its calls in a second CloudTrail trail, AWS charges for that: [$2 per 100,000 calls](https://aws.amazon.com/cloudtrail/pricing/).
+
 ## Check something in
 
 A resource is checked in when its tags say who owns it and what it is for. Whatever creates the resource can set them, and they disappear with it.
